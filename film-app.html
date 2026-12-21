@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>صانع الأفلام</title>
+<meta name="claude:search" content="أداة بسيطة تعمل من المتصفح لصنع فيلم من صور وفيديوهات وموسيقى ونص. ترفع الملفات وتكتب النص وتضغط زر، فتحصل على فيديو تحمّله. تصميم داكن بلمسة ذهبية، وتشبه برامج المونتاج التلقائي السريع.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  :root { box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+    color-scheme:dark; --bg:#14161a; --card:#1d2026; --line:#3a3f48; --txt:#eee; --mut:#9aa3ad; --acc:#e0a526; }
+  html { scroll-padding-top:env(safe-area-inset-top,0px); }
+  body { margin:0; padding:20px; background:var(--bg); color:var(--txt); font-family:system-ui,"Segoe UI",Tahoma,sans-serif; }
+  main { max-width:520px; margin:auto; }
+  h1 { font-size:1.5rem; margin:0 0 6px; }
+  p.note { color:var(--mut); margin:0 0 10px; font-size:.9rem; }
+  label { display:block; margin:16px 0 6px; font-weight:600; }
+  input, select, textarea { width:100%; box-sizing:border-box; padding:10px; border-radius:8px; border:1px solid var(--line);
+    background:var(--card); color:var(--txt); font:inherit; }
+  textarea { min-height:90px; }
+  button { margin-top:22px; width:100%; padding:14px; border:0; border-radius:10px; background:var(--acc); color:#111; font:inherit; font-weight:700; }
+  button:disabled { opacity:.6; }
+  canvas { width:100%; border-radius:10px; margin-top:18px; background:#000; display:none; }
+  video { width:100%; border-radius:10px; margin-top:18px; }
+  #status { margin-top:14px; }
+  a { color:var(--acc); }
+  #login { max-width:520px; margin:auto; }
+  #err { margin-top:14px; color:#ff8a80; }
+  .bar { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+  button.sm { margin:10px 0 0; width:auto; padding:8px 14px; }
+  details { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; margin:10px 0; }
+  details input { margin-top:8px; }
+  .urow { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; }
+  .urow button { margin:0; width:auto; padding:6px 12px; }
+</style>
+</head>
+<body>
+<section id="login">
+  <h1>صانع الأفلام</h1>
+  <label for="u">اسم المستخدم</label>
+  <input id="u" autocomplete="username" autocapitalize="none">
+  <label for="p">الباسورد</label>
+  <input id="p" type="password" autocomplete="current-password">
+  <button id="in">دخول</button>
+  <div id="err"></div>
+</section>
+<main id="app" hidden>
+  <div class="bar"><span id="who"></span><button id="out" class="sm">خروج</button></div>
+  <details><summary>حسابي</summary>
+    <input id="mp" type="password" placeholder="باسورد جديد (6 حروف على الأقل)">
+    <button id="chp" class="sm">غيّر الباسورد</button><div id="cmsg"></div>
+  </details>
+  <details id="admin" hidden><summary>إدارة الموظفين</summary>
+    <input id="nn" placeholder="اسم الموظف">
+    <input id="nu" placeholder="اسم المستخدم (إنجليزي: omar)" autocapitalize="none">
+    <input id="np" type="text" placeholder="الباسورد (6 حروف على الأقل)">
+    <button id="addu" class="sm">إضافة موظف</button><div id="amsg"></div>
+    <div id="ulist"></div>
+  </details>
+  <h1>صانع الأفلام</h1>
+  <p class="note">اترك الشاشة مفتوحة وقت التجهيز، لأن الفيلم بيتسجل لحظيًا.</p>
+
+  <label for="media">الصور والفيديوهات (بالترتيب)</label>
+  <input id="media" type="file" accept="image/*,video/*" multiple>
+
+  <label for="music">الموسيقى (اختياري)</label>
+  <input id="music" type="file" accept="audio/*">
+
+  <label for="text">النص</label>
+  <textarea id="text" placeholder="كل سطر يظهر على مشهد بالترتيب"></textarea>
+
+  <label for="secs">مدة كل صورة (ثواني)</label>
+  <input id="secs" type="number" value="3" min="1" max="20" step="0.5">
+
+  <label for="q">الجودة</label>
+  <select id="q">
+    <option value="720">HD 720</option>
+    <option value="1080">Full HD 1080</option>
+  </select>
+
+  <button id="go">اعمل الفيلم</button>
+  <div id="status"></div>
+  <canvas id="cv"></canvas>
+  <div id="result"></div>
+</main>
+<script type="module">
+import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, updatePassword } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, getDocs } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+const $ = id => document.getElementById(id);
+
+const cfg = {
+  apiKey: "AIzaSyDV-MoFVD7B_HyELn88LPS-crQo6dPe40s",
+  authDomain: "film-maker-96d04.firebaseapp.com",
+  projectId: "film-maker-96d04",
+  storageBucket: "film-maker-96d04.firebasestorage.app",
+  messagingSenderId: "203392474775",
+  appId: "1:203392474775:web:40ba6bdd8ebdaae9c953d2"
+};
+const ADMIN = "samikhamis74@gmail.com";
+const app0 = initializeApp(cfg), auth = getAuth(app0), db = getFirestore(app0);
+const toEmail = u => { u = u.trim().toLowerCase(); return u.includes("@") ? u : u + "@film.app"; };
+const show = ok => { $("login").hidden = ok; $("app").hidden = !ok; };
+
+async function loadUsers() {
+  const snap = await getDocs(collection(db, "users"));
+  $("ulist").innerHTML = "";
+  snap.forEach(d => {
+    const u = d.data(), row = document.createElement("div");
+    row.className = "urow";
+    const t = document.createElement("span"), b = document.createElement("button");
+    t.textContent = u.name + " (" + u.username + ")" + (u.active ? "" : " - موقوف");
+    b.textContent = u.active ? "إيقاف" : "تفعيل";
+    b.onclick = async () => { await updateDoc(doc(db, "users", d.id), { active: !u.active }); loadUsers(); };
+    row.append(t, b); $("ulist").appendChild(row);
+  });
+}
+
+onAuthStateChanged(auth, async user => {
+  if (!user) { show(false); return; }
+  const isAdmin = user.email === ADMIN;
+  if (!isAdmin) {
+    let ok = false;
+    try { const s = await getDoc(doc(db, "users", user.uid)); ok = s.exists() && s.data().active; } catch (e) {}
+    if (!ok) { await signOut(auth); $("err").textContent = "الحساب موقوف أو غير موجود"; return; }
+  }
+  $("who").textContent = isAdmin ? "المدير" : user.email.split("@")[0];
+  $("admin").hidden = !isAdmin;
+  if (isAdmin) loadUsers();
+  show(true);
+});
+
+$("in").onclick = async () => {
+  $("err").textContent = "";
+  try { await signInWithEmailAndPassword(auth, toEmail($("u").value), $("p").value); }
+  catch (e) { $("err").textContent = "الاسم أو الباسورد غلط"; }
+};
+$("p").onkeydown = e => { if (e.key === "Enter") $("in").click(); };
+$("out").onclick = () => signOut(auth);
+
+$("chp").onclick = async () => {
+  try { await updatePassword(auth.currentUser, $("mp").value); $("cmsg").textContent = "اتغيّر الباسورد"; $("mp").value = ""; }
+  catch (e) { $("cmsg").textContent = "الباسورد قصير، أو سجّل دخول من جديد وجرّب تاني"; }
+};
+
+$("addu").onclick = async () => {
+  const name = $("nn").value.trim(), un = $("nu").value.trim().toLowerCase(), pw = $("np").value;
+  if (!name || !/^[a-z0-9._-]+$/.test(un) || pw.length < 6) {
+    $("amsg").textContent = "الاسم مطلوب، واسم المستخدم حروف إنجليزي وأرقام، والباسورد 6 حروف على الأقل"; return;
+  }
+  const sec = initializeApp(cfg, "sec" + Date.now());
+  try {
+    const c = await createUserWithEmailAndPassword(getAuth(sec), un + "@film.app", pw);
+    await setDoc(doc(db, "users", c.user.uid), { name, username: un, active: true });
+    $("amsg").textContent = "اتضاف: " + name;
+    $("nn").value = ""; $("nu").value = ""; $("np").value = "";
+    loadUsers();
+  } catch (e) { $("amsg").textContent = e.code === "auth/email-already-in-use" ? "اسم المستخدم ده موجود" : "حصلت مشكلة، جرّب تاني"; }
+  await deleteApp(sec);
+};
+const FADE = 0.5, VIDEO_CAP = 12;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function loadImage(url) {
+  return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+}
+function loadVideo(url) {
+  return new Promise((ok, no) => {
+    const v = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.preload = "auto";
+    v.onloadeddata = () => ok(v); v.onerror = no; v.src = url;
+  });
+}
+
+function drawFit(ctx, src, sw, sh, W, H, zoom) {
+  const s = Math.min(W / sw, H / sh) * zoom;
+  const w = sw * s, h = sh * s;
+  ctx.drawImage(src, (W - w) / 2, (H - h) / 2, w, h);
+}
+
+function drawCaption(ctx, text, W, H) {
+  if (!text) return;
+  let size = H / 20;
+  ctx.font = "700 " + size + "px system-ui, Tahoma, sans-serif";
+  while (ctx.measureText(text).width > W * 0.88 && size > 12) {
+    size -= 2; ctx.font = "700 " + size + "px system-ui, Tahoma, sans-serif";
+  }
+  const w = ctx.measureText(text).width, pad = size * 0.5, y = H - size * 1.6;
+  ctx.fillStyle = "rgba(0,0,0,0.6)";
+  ctx.fillRect((W - w) / 2 - pad, y - size, w + pad * 2, size * 1.6);
+  ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  ctx.fillText(text, W / 2, y);
+}
+
+async function playScene(ctx, scene, text, W, H, secs) {
+  const isVideo = scene.kind === "video";
+  const dur = isVideo ? Math.min(scene.el.duration || VIDEO_CAP, VIDEO_CAP) : secs;
+  if (isVideo) { scene.el.currentTime = 0; await scene.el.play(); }
+  const sw = isVideo ? scene.el.videoWidth : scene.el.naturalWidth;
+  const sh = isVideo ? scene.el.videoHeight : scene.el.naturalHeight;
+  const t0 = performance.now();
+  await new Promise(done => {
+    const frame = now => {
+      const t = (now - t0) / 1000;
+      if (t >= dur || (isVideo && scene.el.ended)) { if (isVideo) scene.el.pause(); return done(); }
+      ctx.globalAlpha = 1; ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = Math.min(1, t / FADE);
+      drawFit(ctx, scene.el, sw, sh, W, H, isVideo ? 1 : 1 + 0.06 * (t / dur));
+      ctx.globalAlpha = 1;
+      drawCaption(ctx, text, W, H);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+$("go").onclick = async () => {
+  const files = [...$("media").files];
+  if (!files.length) { $("status").textContent = "ارفع صورة أو فيديو واحد على الأقل"; return; }
+  if (typeof MediaRecorder === "undefined") { $("status").textContent = "المتصفح ده مش بيدعم تسجيل الفيديو. جرّب Chrome."; return; }
+
+  const btn = $("go"); btn.disabled = true; $("result").innerHTML = "";
+  const H = +$("q").value, W = Math.round(H * 16 / 9);
+  const cv = $("cv"); cv.width = W; cv.height = H; cv.style.display = "block";
+  const ctx = cv.getContext("2d");
+  const lines = $("text").value.split("\n").map(s => s.trim());
+  const secs = Math.max(1, +$("secs").value || 3);
+
+  try {
+    $("status").textContent = "جاري تحميل الملفات...";
+    const scenes = [];
+    for (const f of files) {
+      const url = URL.createObjectURL(f);
+      scenes.push(f.type.startsWith("video") ? { kind: "video", el: await loadVideo(url) }
+                                             : { kind: "image", el: await loadImage(url) });
+    }
+
+    const stream = cv.captureStream(30);
+    let actx = null, gain = null, music = null;
+    const mf = $("music").files[0];
+    if (mf) {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      music = new Audio(URL.createObjectURL(mf)); music.loop = true;
+      const src = actx.createMediaElementSource(music);
+      gain = actx.createGain(); const dest = actx.createMediaStreamDestination();
+      src.connect(gain); gain.connect(dest);
+      dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+    }
+
+    const types = ["video/mp4;codecs=avc1", "video/webm;codecs=vp9,opus", "video/webm"];
+    const mime = types.find(t => MediaRecorder.isTypeSupported(t)) || "";
+    const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: H >= 1080 ? 8e6 : 4e6 } : undefined);
+    const chunks = [];
+    rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    const finished = new Promise(r => rec.onstop = r);
+
+    $("status").textContent = "جاري تجهيز الفيلم... متقفلش الشاشة";
+    rec.start(500);
+    if (music) { await actx.resume(); await music.play(); }
+
+    for (let i = 0; i < scenes.length; i++) {
+      await playScene(ctx, scenes[i], lines[i] || "", W, H, secs);
+    }
+
+    if (gain) { gain.gain.linearRampToValueAtTime(0, actx.currentTime + 1); await sleep(1000); music.pause(); }
+    rec.stop(); await finished;
+
+    const type = rec.mimeType || "video/webm";
+    const ext = type.includes("mp4") ? "mp4" : "webm";
+    const url = URL.createObjectURL(new Blob(chunks, { type }));
+    cv.style.display = "none";
+    $("status").textContent = "الفيلم جاهز";
+    $("result").innerHTML = '<video controls playsinline src="' + url + '"></video><p><a download="film.' + ext + '" href="' + url + '">تحميل الفيلم</a></p>';
+  } catch (e) {
+    $("status").textContent = "حصلت مشكلة: " + (e && e.message ? e.message : "جرّب ملفات تانية");
+  }
+  btn.disabled = false;
+};
+</script>
+</body>
+</html>
