@@ -1,0 +1,27 @@
+{
+  "name": "sami khamis",
+  "short_name": "sami khamis",
+  "description": "نظام إدارة المخزون والجرد - Samy Khamis",
+  "start_url": "./camera.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#eef0f3",
+  "theme_color": "#0e6a62",
+  "lang": "ar",
+  "dir": "rtl",
+  "icons": [
+    {
+      "src": "https://samikhamis74-bot.github.io/store/1797874174519.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "https://samikhamis74-bot.github.io/store/1797874174519.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
