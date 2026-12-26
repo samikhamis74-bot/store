@@ -241,6 +241,14 @@ td input{width:78px;text-align:center}td input.t{width:110px}td input.u{width:70
 </style>
 </head>
 <body>
+<div id="empSensorBar" hidden style="position:fixed;top:0;left:0;right:0;z-index:99999;background:linear-gradient(90deg,#facc15,#fde047);color:#1a1a1a;border-bottom:2px solid #ca8a04;box-shadow:0 4px 14px rgba(0,0,0,.35);padding:10px 14px;font-family:inherit;font-size:13.5px;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:10px;direction:rtl">
+  <div id="empSensorText" style="flex:1;line-height:1.4">🔔 استشعار الموظفين جاهز...</div>
+  <div style="display:flex;gap:6px;flex-shrink:0">
+    <button type="button" id="empSensorClearBtn" style="background:#b91c1c;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:12px;font-weight:700;cursor:pointer">مسح</button>
+    <button type="button" id="empSensorHideBtn" style="background:#1f2937;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:12px;font-weight:700;cursor:pointer">إخفاء</button>
+  </div>
+</div>
+
 <div class="bio-lock" id="bioLock" hidden>
   <div class="bio-card">
     <img id="bioAvatar" src="" alt="sami khamis">
@@ -346,6 +354,7 @@ td input{width:78px;text-align:center}td input.t{width:110px}td input.u{width:70
   <div class="hr-row" style="margin-bottom:8px">
     <a class="hr-btn sec" href="https://github.com/samikhamis74-bot/store" target="_blank" rel="noopener" style="text-decoration:none">📂 فتح GitHub</a>
     <a class="hr-btn sec" href="https://console.firebase.google.com/project/program-sami/overview" target="_blank" rel="noopener" style="text-decoration:none">🔥 فتح Firebase</a>
+    <button type="button" class="hr-btn" id="enableDeviceNotifBtn" style="background:#ca8a04;color:#fff">🔔 تفعيل إشعارات التليفون/اللابتوب</button>
   </div>
   <div id="aiChatLog" style="background:#0f171a;border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:10px;max-height:220px;overflow-y:auto;font-size:13px;line-height:1.7;margin-bottom:8px">
     <div style="color:#94a3b8">أهلاً يا أونر! اسألني عن أي صنف أو موظف أو حضور اليوم، أو قولّي أمر مباشر زي: <b>«حضّر أحمد رأفت»</b>.</div>
@@ -937,7 +946,7 @@ function renderSecAlerts(){
   const list=$('secList');if(!list)return;
   list.textContent='';
   let localArr=[];try{localArr=JSON.parse(localStorage.getItem('store-sec-local')||'[]')}catch(e){}
-  const merged=[...secAlerts.map(a=>({ts:a.ts,type:a.type,detail:a.detail,who:a.who||a.email||'مستخدم'})),...localArr];
+  const merged=[...secAlerts.filter(a=>a.type!=='emp_activity').map(a=>({ts:a.ts,type:a.type,detail:a.detail,who:a.who||a.email||'مستخدم'})),...localArr];
   merged.sort((a,b)=>(b.ts||0)-(a.ts||0));
   const top=merged.slice(0,25);
   if($('secBanner')){
@@ -2936,6 +2945,21 @@ async function handleAiCommand(text){
     if(ok)handledAny=true;
   }
   if(handledAny)return;
+  // 3) Instant live-data answers (0.01s, no server wait or "high demand" error!)
+  if(/كام موظف|كم موظف|عدد الموظفين|عندنا كام|عندى كام|عندي كام/.test(t)){
+    const names=staff.map(u=>u.name||u.id).filter(Boolean).join('، ');
+    appendAiMsg('ai','👥 عندنا في الشركة حاليًا <b>'+staff.length+' موظف</b> مسجّلين في البرنامج:\n'+names,'#34d399');
+    return;
+  }
+  if(/اسماء الموظفين|أسماء الموظفين|قائمة الموظفين|الموظفين اللي عند/.test(t)){
+    const names=staff.map((u,i)=>(i+1)+'. '+(u.name||u.id)).join('\n');
+    appendAiMsg('ai','📋 أسماء الموظفين ('+staff.length+'):\n'+names,'#34d399');
+    return;
+  }
+  if(/كام صنف|كم صنف|عدد الاصناف|عدد الأصناف/.test(t)){
+    appendAiMsg('ai','📦 عندنا حاليًا <b>'+items.length+' صنف</b> مسجّلين في المخزن.','#34d399');
+    return;
+  }
   // Otherwise ask Gemini API using saved key in localStorage
   let key='';try{key=localStorage.getItem('store-gemini-key')||''}catch(e){}
   if(!key){
@@ -2957,6 +2981,134 @@ async function handleAiCommand(text){
 }
 if($('aiChatSendBtn'))$('aiChatSendBtn').onclick=()=>{const v=$('aiChatInput').value;$('aiChatInput').value='';handleAiCommand(v)};
 if($('aiChatInput'))$('aiChatInput').addEventListener('keydown',e=>{if(e.key==='Enter')$('aiChatSendBtn').click()});
+
+/* === Yellow Real-Time Employee Activity Sensor (Owner Only) === */
+async function logEmpSensor(actionText){
+  try{
+    if(!me||!profile)return;
+    if(isAdmin())return; // Owner doesn't alert themselves
+    const payload={
+      type:'emp_activity',
+      uid:me.uid,
+      emp:profile.name||me.email||'موظف',
+      action:String(actionText||'نشاط في البرنامج').slice(0,120),
+      ts:Date.now(),
+      date:new Date().toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})
+    };
+    await setDoc(doc(collection(db,'security_alerts')),payload);
+  }catch(e){}
+}
+const EMP_ICON='https://samikhamis74-bot.github.io/store/1797874174519.png';
+let swReg=null;
+if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').then(r=>{swReg=r}).catch(()=>{})}catch(e){}}
+async function showDeviceNotif(title,body,tag){
+  // على أندرويد/آيفون لازم الإشعار يتعرض من خلال الـ service worker (new Notification بيفشل هناك)
+  try{
+    if(typeof Notification==='undefined'||Notification.permission!=='granted')return false;
+    if('serviceWorker' in navigator){
+      const reg=swReg||await Promise.race([navigator.serviceWorker.ready,new Promise(r=>setTimeout(()=>r(null),3000))]);
+      if(reg&&reg.showNotification){
+        await reg.showNotification(title,{body,tag,icon:EMP_ICON,badge:EMP_ICON,dir:'rtl',lang:'ar',renotify:true,vibrate:[200,100,200],data:{url:location.href}});
+        return true;
+      }
+    }
+    new Notification(title,{body,tag,icon:EMP_ICON});
+    return true;
+  }catch(e){return false}
+}
+(function initEmpSensor(){
+  const bar=$('empSensorBar');
+  const txt=$('empSensorText');
+  const hideBtn=$('empSensorHideBtn');
+  const clearBtn=$('empSensorClearBtn');
+  if(!bar||!txt)return;
+  bar.style.paddingTop='calc(10px + env(safe-area-inset-top,0px))';
+  const SEEN_KEY='emp-sensor-seen';
+  let lastShownTs=0,booted=false,unreadIds=[],unreadCount=0;
+  const markSeen=()=>{try{localStorage.setItem(SEEN_KEY,String(Math.max(lastShownTs,Date.now())))}catch(e){}};
+  const hideBar=()=>{bar.hidden=true;bar.style.display='none';unreadCount=0;markSeen()};
+  if(hideBtn)hideBtn.onclick=hideBar;
+  if(clearBtn)clearBtn.onclick=async()=>{
+    const ids=unreadIds.slice();unreadIds=[];hideBar();
+    for(const id of ids){try{await deleteDoc(doc(db,'security_alerts',id))}catch(e){}}
+  };
+  const showBar=(msg)=>{txt.textContent=msg;bar.hidden=false;bar.style.display='flex'};
+
+  const notifBtn=$('enableDeviceNotifBtn');
+  if(notifBtn){
+    const syncNotifBtn=()=>{
+      if(typeof Notification==='undefined'){notifBtn.textContent='🚫 الإشعارات غير مدعومة هنا (على آيفون ضيف التطبيق للشاشة الرئيسية)';return}
+      if(Notification.permission==='granted'){notifBtn.textContent='✅ إشعارات الجهاز مفعّلة';notifBtn.style.background='#059669'}
+      else if(Notification.permission==='denied'){notifBtn.textContent='⚠️ الإشعارات مرفوضة (اسمح بها من إعدادات التطبيق/المتصفح)';notifBtn.style.background='#b91c1c'}
+    };
+    syncNotifBtn();
+    notifBtn.onclick=async()=>{
+      if(typeof Notification==='undefined')return;
+      try{
+        const perm=await Notification.requestPermission();
+        syncNotifBtn();
+        if(perm==='granted'){
+          const ok=await showDeviceNotif('✅ تم تفعيل الإشعارات','هيوصلك إشعار أول ما أي موظف يدخل أو يعمل حركة (طول ما التطبيق شغال).','emp-sensor-test');
+          if(!ok)toast('الإذن اتفعّل، بس الجهاز رفض يعرض الإشعار. جرّب تقفل التطبيق وتفتحه تاني.');
+        }
+      }catch(e){}
+    };
+  }
+
+  const lastClick={};
+  const startWatch=setInterval(()=>{
+    try{
+      if(!(me&&profile))return;
+      clearInterval(startWatch);
+      if(!isAdmin()){
+        // دخول: مرة كل 10 دقايق على الأكتر لكل جهاز
+        let go=true;
+        try{const t=Number(localStorage.getItem('emp-sensor-last-entry')||0);if(Date.now()-t<10*60*1000)go=false;else localStorage.setItem('emp-sensor-last-entry',String(Date.now()))}catch(e){go=!sessionStorage.getItem('emp-sensor-entered');try{sessionStorage.setItem('emp-sensor-entered','1')}catch(_){}}
+        if(go)logEmpSensor('دخول البرنامج');
+        document.addEventListener('click',ev=>{
+          const btn=ev.target&&ev.target.closest&&ev.target.closest('button');
+          if(!btn)return;
+          const label=(btn.textContent||'').replace(/\s+/g,' ').trim();
+          if(!label||label.length>50)return;
+          if(/بصمة|استلام|صرف|حفظ|إرسال|تسجيل|تحديث|طلب|حذف/.test(label)){
+            const now=Date.now();
+            if(lastClick[label]&&now-lastClick[label]<4000)return; // منع التكرار السريع
+            lastClick[label]=now;
+            logEmpSensor('الضغط على: «'+label+'»');
+          }
+        },true);
+      }else{
+        let seenTs=0;try{seenTs=Number(localStorage.getItem(SEEN_KEY)||0)}catch(e){}
+        if(!seenTs){seenTs=Date.now();try{localStorage.setItem(SEEN_KEY,String(seenTs))}catch(e){}}
+        onSnapshot(query(collection(db,'security_alerts'),orderBy('ts','desc'),limit(30)),snap=>{
+          const all=[];
+          snap.forEach(d=>{const x=d.data()||{};if(x.type==='emp_activity')all.push({id:d.id,...x})});
+          all.sort((a,b)=>(Number(b.ts)||0)-(Number(a.ts)||0));
+          if(!booted){
+            booted=true;
+            lastShownTs=all.length?(Number(all[0].ts)||0):0;
+            // اللي حصل وإنت مش فاتح التطبيق
+            const missed=all.filter(a=>(Number(a.ts)||0)>seenTs);
+            if(missed.length){
+              unreadIds=missed.map(a=>a.id);unreadCount=missed.length;
+              const l=missed[0];
+              showBar('⚠️ فاتك '+missed.length+' نشاط. آخرهم: الموظف '+l.emp+' — '+l.action+' ('+(l.date||'')+')');
+            }
+            return;
+          }
+          const fresh=all.filter(a=>(Number(a.ts)||0)>lastShownTs).sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0));
+          if(!fresh.length)return;
+          fresh.forEach(a=>{unreadIds.push(a.id);unreadCount++});
+          const l=fresh[fresh.length-1];
+          lastShownTs=Number(l.ts)||lastShownTs;
+          showBar('⚠️ قام الموظف '+l.emp+' بـ '+l.action+' ('+(l.date||'')+')'+(unreadCount>1?' • +'+(unreadCount-1)+' قبلها':''));
+          try{if(typeof playChime==='function')playChime('in')}catch(e){}
+          showDeviceNotif('🔔 استشعار برنامج المخزن','قام الموظف '+l.emp+' بـ '+l.action+' ('+(l.date||'')+')','emp-sensor-'+l.id);
+        },()=>{});
+      }
+    }catch(e){}
+  },1000);
+})();
 
 }
 </script>
