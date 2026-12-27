@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ماجيك سيرفس - مكافحة الآفات</title>
+<style>
+:root{--bg:#10191b;--card:#19252a;--ink:#e8f0ef;--line:#2d3d42;--a:#3fb5a8}
+*{box-sizing:border-box}
+body{margin:0;padding:12px;background:var(--bg);color:var(--ink);font-family:Cairo,Tahoma,sans-serif}
+h1{font-size:19px;color:var(--a);text-align:center;margin:6px 0 14px}
+table{width:100%;border-collapse:collapse;background:var(--card);font-size:14px}
+th,td{border:1px solid var(--line);padding:9px 4px;text-align:center}
+th{color:var(--a)}
+button,input,textarea{font:inherit;border-radius:8px;border:1px solid var(--line);padding:8px}
+input,textarea{width:100%;background:var(--bg);color:var(--ink);margin:4px 0 8px}
+button{background:var(--a);color:#06211e;cursor:pointer}
+.name{background:none;border:0;color:var(--ink);text-decoration:underline}
+.del{background:#c0453d;color:#fff;padding:4px 8px}
+dialog{width:94%;max-width:480px;max-height:90vh;background:var(--card);color:var(--ink);border:1px solid var(--a);border-radius:14px}
+dialog img{max-width:100%;border-radius:10px;display:block;margin:6px auto}
+h3{font-size:14px;color:var(--a);margin:10px 0 2px}
+p{white-space:pre-wrap;margin:2px 0}
+#msg{text-align:center;margin:12px}
+</style>
+</head>
+<body>
+<h1>🐀 ماجيك سيرفس - مكافحة الآفات</h1>
+<div id="msg">جاري التحميل…</div>
+<table id="tbl" hidden>
+<thead><tr><th>الصنف</th><th>فئة</th><th>عدد</th><th>جنيه</th><th class="adm">حذف</th></tr></thead>
+<tbody id="rows"></tbody>
+<tfoot><tr><th colspan="3">الإجمالي</th><th id="total"></th><th class="adm"></th></tr></tfoot>
+</table>
+<p style="text-align:center"><button id="add" hidden>➕ إضافة صنف</button></p>
+<p style="text-align:center"><button id="send" hidden>📨 ابعت الطلب</button></p>
+<div id="orders"></div>
+<dialog id="dlg"></dialog>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getFirestore,collection,doc,getDoc,getDocFromServer,setDoc,deleteDoc,onSnapshot,writeBatch,query,where,addDoc,updateDoc} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const app=initializeApp({apiKey:"AIzaSyD_LxTc2gfOepn8Hip6Mwy66SaCkv593wU",authDomain:"program-sami.firebaseapp.com",projectId:"program-sami",appId:"1:121747158345:web:a2ee98883f5cee29ed9698"});
+const db=getFirestore(app), col=collection(db,'pest_items'), prices=collection(db,'pest_prices'), orders=collection(db,'pest_orders');
+const $=id=>document.getElementById(id);
+let items=[], price={}, list=[], want={}, me=null, who='', admin=false, stop=[];
+
+const FIELDS=[['about','المنتج ده عبارة عن إيه؟'],['active','المادة الفعالة والتركيز'],['use','طريقة الاستخدام'],['effect','التأثير على الآفة (آخر وجبة…)'],['warn','تحذيرات السلامة والترياق'],['cert','الشهادة / رقم التسجيل']];
+const W='يتحفظ بعيد عن الأطفال والحيوانات والأكل، ويتستخدم بجوانتي، واغسل إيدك بعده. اقرا العبوة قبل الاستخدام. لو حد بلعه أو لمسه وتعب، كلّم مركز السموم فورًا ووريهم العبوة.';
+const INFO={
+'بودرة قوارض':{about:'وصف عام: مسحوق لمكافحة الفئران والقوارض.',warn:W},
+'RAM':{warn:W},'بايوفيوران':{warn:W},'باستا':{about:'وصف عام: طعم في صورة عجينة لجذب القوارض.',warn:W},
+'رشاشة عدة':{about:'وصف عام: أداة لرش محاليل المكافحة.',warn:'البس كمامة وجوانتي ونضارة وقت الرش، واغسل الرشاشة بعد الاستخدام.'}
+};
+const SEED=[['كرتونة كراسات',1800,2,'عدد'],['باستا',150,15,'ك'],['RAM',160,10,'ك'],['علف',65,8,'ك'],['قمح',60,12,'ك'],['بودرة قوارض',150,4,'ك'],['بايوفيوران',950,1,'عدد'],['رشاشة عدة',165,2,'عدد']];
+
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function fail(e){$('msg').textContent=e.code==='permission-denied'?'محتاج تضيف القواعد في Firestore Rules':'حصل خطأ: '+e.message}
+
+function render(){
+  items.forEach(x=>x.price=price[x.id]||0);
+  $('rows').replaceChildren(...items.map(p=>{
+    const tr=el('tr'), n=el('td'), b=el('button',p.name,'name');
+    b.onclick=()=>show(p); n.append(b); tr.append(n);
+    if(admin){const td=el('td'),d=el('button','🗑','del');
+      d.onclick=()=>{d.textContent='تأكيد؟';d.onclick=()=>deleteDoc(doc(col,p.id)).catch(fail)};
+      td.append(d);tr.append(el('td',p.price),el('td',p.qty+' '+p.unit),el('td',p.price*p.qty),td)}
+    else{const td=el('td'),i=el('input');i.type='number';i.min=0;i.placeholder=p.unit;i.value=want[p.id]||'';i.oninput=()=>want[p.id]=+i.value;td.append(i);tr.append(td)}
+    return tr;
+  }));
+  const h=admin?['الصنف','فئة','عدد','جنيه','حذف']:['الصنف','الكمية المطلوبة'];
+  $('tbl').tHead.rows[0].replaceChildren(...h.map(t=>el('th',t)));
+  $('total').textContent=items.reduce((s,p)=>s+p.price*p.qty,0);
+  $('tbl').tFoot.hidden=!admin; $('tbl').hidden=false; $('add').hidden=!admin; $('send').hidden=admin; $('msg').textContent='';
+}
+function drawOrders(){
+  $('orders').replaceChildren(el('h3',admin?'طلبات الموظفين':'طلباتي'),...list.map(o=>{
+    const d=el('div');d.style.cssText='background:var(--card);padding:10px;border-radius:10px;margin:8px 0';
+    d.append(el('p',(admin?o.name+'\n':'')+o.lines.map(l=>l.name+' × '+l.qty+(o.status==='ok'?' = '+l.qty*l.price+' جنيه':'')).join('\n')));
+    d.append(el('p',o.status==='ok'?'✅ اتقبل - الإجمالي '+o.total+' جنيه':'⏳ مستني موافقة المالك'));
+    if(admin&&o.status==='new'){const b=el('button','قبول وإرسال السعر');
+      b.onclick=()=>{
+        if(o.lines.some(l=>!price[l.id])){alert('في صنف من غير سعر، حط سعره الأول');return}
+        const lines=o.lines.map(l=>({...l,price:price[l.id]}));
+        updateDoc(doc(orders,o.id),{lines,total:lines.reduce((s,l)=>s+l.qty*l.price,0),status:'ok'}).catch(fail)};
+      d.append(b)}
+    return d;
+  }));
+}
+$('send').onclick=async()=>{
+  const lines=items.filter(p=>want[p.id]>0).map(p=>({id:p.id,name:p.name,qty:want[p.id]}));
+  if(!lines.length){alert('اكتب الكمية الأول');return}
+  try{$('send').disabled=true;await addDoc(orders,{uid:me,name:who,lines,status:'new',ts:Date.now()});want={};render();alert('طلبك وصل للمالك')}
+  catch(e){fail(e)}finally{$('send').disabled=false}
+};
+
+function show(p){
+  const d=$('dlg'); d.replaceChildren(el('h2',p.name));
+  if(p.img){const i=el('img');i.src=p.img;d.append(i)}
+  if(admin)d.append(el('p','السعر: '+p.price+' جنيه / '+p.unit));
+  for(const [k,label] of FIELDS) d.append(el('h3',label),el('p',p[k]||'لسه متكتبش'));
+  if(p.certImg){const i=el('img');i.src=p.certImg;d.append(i)}
+  if(admin){const e=el('button','✏️ تعديل');e.onclick=()=>edit(p);d.append(e,' ')}
+  const c=el('button','إغلاق');c.onclick=()=>d.close();d.append(c);
+  if(!d.open)d.showModal();
+}
+
+function shrink(file){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>{const k=Math.min(1,700/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.7))};i.onerror=no;i.src=URL.createObjectURL(file)})}
+
+function edit(p){
+  const d=$('dlg'), inp={}; d.replaceChildren();
+  const field=(k,label,type)=>{const e=el(type==='area'?'textarea':'input');if(type!=='area')e.type=type;if(type!=='file')e.value=p[k]??'';else e.accept='image/*';inp[k]=e;d.append(el('h3',label),e)};
+  field('name','اسم المنتج','text');field('price','السعر (فئة)','number');field('qty','العدد','number');field('unit','الوحدة (ك / عدد)','text');
+  field('img','صورة المنتج','file');
+  FIELDS.forEach(([k,l])=>field(k,l,'area'));
+  field('certImg','صورة الشهادة','file');
+  const save=el('button','حفظ'), c=el('button','إلغاء');
+  c.onclick=()=>d.close();
+  save.onclick=async()=>{
+    if(!inp.name.value.trim()){inp.name.focus();return}
+    save.disabled=true;
+    try{
+      const o={...p}; delete o.id; delete o.price;
+      for(const k in inp){
+        if(inp[k].type==='file'){if(inp[k].files[0])o[k]=await shrink(inp[k].files[0])}
+        else o[k]=inp[k].type==='number'?+inp[k].value||0:inp[k].value.trim();
+      }
+      const ref=p.id?doc(col,p.id):doc(col), cost=+inp.price.value||0; delete o.price;
+      await setDoc(ref,o); await setDoc(doc(prices,ref.id),{price:cost}); d.close();
+    }catch(e){save.disabled=false;save.textContent='فشل الحفظ، جرّب تاني';fail(e)}
+  };
+  d.append(save,' ',c); if(!d.open)d.showModal();
+}
+$('add').onclick=()=>edit({unit:'عدد',qty:1,ord:Date.now()});
+
+onAuthStateChanged(getAuth(app),async user=>{
+  stop.forEach(f=>f());stop=[];items=[];price={};list=[];want={};$('orders').replaceChildren();$('send').hidden=true;
+  if(!user){$('tbl').hidden=true;$('add').hidden=true;$('msg').textContent='سجّل دخولك في التطبيق الأول وافتح البرنامج تاني';return}
+  try{
+    const u=await getDoc(doc(db,'users',user.uid));
+    admin=u.data()?.role==='admin'; me=user.uid; who=u.data()?.name||user.email;
+    if(admin){
+      const meta=doc(col,'_meta');
+      if(!(await getDocFromServer(meta)).exists()){
+        const b=writeBatch(db);
+        SEED.forEach(([name,price,qty,unit],i)=>{b.set(doc(col,'s'+i),{name,qty,unit,ord:i,...INFO[name]});b.set(doc(prices,'s'+i),{price})});
+        b.set(meta,{seeded:true}); await b.commit();
+      }
+    }
+    const rows=s=>s.docs.map(x=>({...x.data(),id:x.id}));
+    stop.push(onSnapshot(col,s=>{items=rows(s).filter(x=>x.id!=='_meta').sort((a,b)=>a.ord-b.ord);render()},fail));
+    if(admin)stop.push(onSnapshot(prices,s=>{price=Object.fromEntries(s.docs.map(d=>[d.id,d.data().price]));render()},fail));
+    stop.push(onSnapshot(admin?orders:query(orders,where('uid','==',me)),s=>{list=rows(s).sort((a,b)=>b.ts-a.ts);drawOrders()},fail));
+  }catch(e){fail(e)}
+});
+</script>
+</body>
+</html>
