@@ -111,7 +111,7 @@ async function createPortalUser(uName,uEmail,uPass,uPhone,uType,selectedApps,sub
     const newUid=cred.user.uid;
     const isSM=uType==='super_manager';
     await setDoc(doc(db,'users',newUid),{
-      name:uName,email:uEmail,phone:uPhone,role:'user',accountType:uType,createdAt:Date.now()
+      name:uName,email:uEmail,phone:uPhone,role:'user',accountType:uType,active:true,createdAt:Date.now()
     },{merge:true});
     await setDoc(doc(db,'app_access',newUid),{
       open:isSM?tiles().map(nameOf).filter(Boolean):selectedApps,
@@ -342,7 +342,11 @@ onAuthStateChanged(auth,async u=>{
       reqs=all.filter(x=>x.kind!=='device');
       draw();
     }));
-    subs.push(onSnapshot(collection(db,'users'),s=>{users=rows(s).filter(x=>x.role!=='admin');draw()}));
+    subs.push(onSnapshot(collection(db,'users'),s=>{
+      users=rows(s).filter(x=>x.role!=='admin');
+      users.forEach(x=>{if(x.active!==true){setDoc(doc(db,'users',x.id),{active:true},{merge:true}).catch(()=>{})}});
+      draw();
+    }));
     subs.push(onSnapshot(collection(db,'app_access'),s=>{
       const m={};s.docs.forEach(d=>{m[d.id]=d.data()||{}});
       accessMap=m;
