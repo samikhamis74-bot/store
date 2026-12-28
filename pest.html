@@ -9,11 +9,12 @@
 *{box-sizing:border-box}
 body{margin:0;padding:12px 12px 84px;background:var(--bg);color:var(--ink);font-family:Cairo,Tahoma,sans-serif}
 h1{font-size:19px;color:var(--a);text-align:center;margin:6px 0 14px}
-table{width:100%;border-collapse:collapse;background:var(--card);font-size:14px}
-th,td{border:1px solid var(--line);padding:9px 4px;text-align:center}
+table{width:100%;border-collapse:collapse;background:var(--card);font-size:13.5px}
+th,td{border:1px solid var(--line);padding:7px 4px;text-align:center}
 th{color:var(--a)}
-button,input,textarea{font:inherit;border-radius:8px;border:1px solid var(--line);padding:8px}
-input,textarea{width:100%;background:var(--bg);color:var(--ink);margin:4px 0 8px}
+button,input,textarea{font:inherit;border-radius:8px;border:1px solid var(--line);padding:7px}
+input,textarea{width:100%;background:var(--bg);color:var(--ink);margin:3px 0}
+td input.num{width:64px;text-align:center;padding:5px 3px;margin:0;font-weight:700}
 button{background:var(--a);color:#06211e;cursor:pointer;font-weight:700}
 .name{background:none;border:0;color:var(--ink);text-decoration:underline;font-weight:700;padding:4px 6px}
 .del{background:#c0453d;color:#fff;padding:4px 8px}
@@ -126,32 +127,100 @@ function updateSticky(){
   if($('stickyCount'))$('stickyCount').textContent=count?'('+count+' صنف)':'';
 }
 
+function updateTotalsUI(){
+  if(admin){
+    $('total').textContent=items.reduce((s,p)=>s+(Number(p.price)||0)*(Number(p.qty)||0),0);
+  }else{
+    $('total').textContent=items.reduce((s,p)=>s+(Number(p.price)||0)*(Number(want[p.id])||0),0);
+  }
+}
+
 function render(){
-  items.forEach(x=>x.price=price[x.id]||0);
+  items.forEach(x=>x.price=Number(price[x.id]||0));
   $('rows').replaceChildren(...items.map(p=>{
     const tr=el('tr'), n=el('td'), b=el('button',p.name,'name');
     b.onclick=()=>show(p); n.append(b); tr.append(n);
+
     if(admin){
+      // فئة (السعر) قابل للتعديل المباشر بالأرقام
+      const tdP=el('td'), inP=el('input',null,'num');
+      inP.type='number'; inP.inputMode='decimal'; inP.min=0; inP.step='any'; inP.value=p.price;
+      const tdTot=el('td',(Number(p.price)||0)*(Number(p.qty)||0));
+      inP.oninput=()=>{
+        p.price=+inP.value||0;
+        tdTot.textContent=p.price*(Number(p.qty)||0);
+        updateTotalsUI();
+      };
+      inP.onchange=()=>setDoc(doc(prices,p.id),{price:+inP.value||0}).catch(fail);
+      tdP.append(inP); tr.append(tdP);
+
+      // العدد قابل للتعديل المباشر بالأرقام
+      const tdQ=el('td'), inQ=el('input',null,'num');
+      inQ.type='number'; inQ.inputMode='decimal'; inQ.min=0; inQ.step='any'; inQ.value=p.qty;
+      inQ.oninput=()=>{
+        p.qty=+inQ.value||0;
+        tdTot.textContent=(Number(p.price)||0)*p.qty;
+        updateTotalsUI();
+      };
+      inQ.onchange=()=>updateDoc(doc(col,p.id),{qty:+inQ.value||0}).catch(fail);
+      tdQ.append(inQ,el('div',p.unit||'')); tr.append(tdQ);
+
+      tr.append(tdTot);
+
       const td=el('td'),d=el('button','🗑','del');
       d.onclick=()=>{d.textContent='تأكيد؟';d.onclick=()=>deleteDoc(doc(col,p.id)).catch(fail)};
-      td.append(d);tr.append(el('td',p.price),el('td',p.qty+' '+p.unit),el('td',p.price*p.qty),td)
+      td.append(d); tr.append(td);
     }else{
-      const td=el('td'),i=el('input');i.type='number';i.min=0;i.placeholder=p.unit;i.value=want[p.id]||'';
-      i.oninput=()=>{want[p.id]=+i.value;updateSticky()};
-      td.append(i);tr.append(td)
+      // العميل والموظف يشوفوا السعر (فئة) ويكتبوا الكمية ويظهر الإجمالي
+      const tdP=el('td',p.price>0?p.price:'—');
+      const tdQ=el('td'), i=el('input',null,'num');
+      const tdTot=el('td',(Number(want[p.id])||0)*(Number(p.price)||0));
+      i.type='number'; i.inputMode='decimal'; i.min=0; i.step='any';
+      i.placeholder=p.unit||'عدد'; i.value=want[p.id]||'';
+      i.oninput=()=>{
+        want[p.id]=+i.value||0;
+        tdTot.textContent=want[p.id]*(Number(p.price)||0);
+        updateTotalsUI();
+        updateSticky();
+      };
+      tdQ.append(i);
+      tr.append(tdP,tdQ,tdTot);
     }
     return tr;
   }));
-  const h=admin?['الصنف','فئة','عدد','جنيه','حذف']:['الصنف','الكمية المطلوبة'];
+
+  const h=admin?['الصنف','فئة (سعر)','عدد','جنيه','حذف']:['الصنف','فئة (سعر)','المطلوب','الإجمالي'];
   $('tbl').tHead.rows[0].replaceChildren(...h.map(t=>el('th',t)));
-  $('total').textContent=items.reduce((s,p)=>s+p.price*p.qty,0);
-  $('tbl').tFoot.hidden=!admin; $('tbl').hidden=false; $('add').hidden=!admin;
+  updateTotalsUI();
+  $('tbl').tFoot.hidden=false; $('tbl').hidden=false; $('add').hidden=!admin;
   if($('custBox'))$('custBox').hidden=admin;
   if($('send'))$('send').hidden=false;
   if($('custName')&&!$('custName').value)$('custName').value=who;
   $('msg').textContent='';
   updateSticky();
 }
+
+function buildOrderWaText(o){
+  const lines=[
+    '🐀 طلب من ماجيك سيرفس - مكافحة الآفات',
+    'الاسم: '+(o.name||'عميل'),
+    '------------------------'
+  ];
+  let total=0;
+  (o.lines||[]).forEach((l,idx)=>{
+    const unitP=Number(l.price||price[l.id]||0);
+    const qty=Number(l.qty||0);
+    const sub=unitP*qty;
+    total+=sub;
+    lines.push((idx+1)+'. '+l.name+' × '+qty+(unitP>0?' ('+unitP+' ج للوحدة = '+sub+' جنيه)':''));
+  });
+  const finalTot=o.total||total;
+  lines.push('------------------------');
+  if(finalTot>0)lines.push('الإجمالي: '+finalTot+' جنيه');
+  lines.push(o.status==='ok'?'الحالة: ✅ تم قبول الطلب والتسعير':'الحالة: ⏳ قيد المراجعة');
+  return lines.join('\n');
+}
+
 function drawOrders(){
   const badge=$('ordCountBadge');
   const pendingCount=list.filter(o=>o.status==='new').length;
@@ -164,7 +233,10 @@ function drawOrders(){
       if(o.phone){
         const phBox=el('div');phBox.style.cssText='display:flex;gap:6px;align-items:center;font-size:13px';
         const call=el('a','📞 '+o.phone);call.href='tel:'+String(o.phone).replace(/[^\d+]/g,'');call.style.cssText='color:var(--a);text-decoration:none;font-weight:700';
-        const wa=el('a','💬 واتساب');wa.href='https://wa.me/'+waFmt(o.phone);wa.target='_blank';wa.style.cssText='background:#16a34a;color:#fff;padding:2px 8px;border-radius:6px;text-decoration:none;font-size:12px';
+        const wa=el('a','💬 إرسال بالواتساب');
+        wa.href='https://wa.me/'+waFmt(o.phone)+'?text='+encodeURIComponent(buildOrderWaText(o));
+        wa.target='_blank';
+        wa.style.cssText='background:#16a34a;color:#fff;padding:4px 10px;border-radius:6px;text-decoration:none;font-size:12px;font-weight:700';
         phBox.append(call,wa);head.append(phBox);
       }
       d.append(head);
@@ -173,15 +245,14 @@ function drawOrders(){
     (o.lines||[]).forEach(l=>{
       const unitP=Number(l.price||price[l.id]||0);
       const lineTot=unitP*Number(l.qty||0);
-      const showP=(isStaff()||o.status==='ok')&&unitP>0;
       const row=el('div');row.style.cssText='display:flex;justify-content:space-between;border-bottom:1px dashed var(--line);padding:4px 0';
       row.append(el('span',l.name+' × '+l.qty));
-      row.append(el('strong',showP?(unitP+' ج للوحدة = '+lineTot+' جنيه'):'السعر بعد القبول'));
+      row.append(el('strong',unitP>0?(unitP+' ج للوحدة = '+lineTot+' جنيه'):'السعر بعد القبول'));
       ul.append(row);
     });
     d.append(ul);
     const totVal=o.total||(o.lines||[]).reduce((s,l)=>s+Number(l.qty||0)*Number(l.price||price[l.id]||0),0);
-    d.append(el('p',o.status==='ok'?'✅ اتقبل — الإجمالي: '+totVal+' جنيه':(isStaff()?'⏳ طلب جديد — الإجمالي التقديري: '+totVal+' جنيه':'⏳ مستني موافقة المالك')));
+    d.append(el('p',o.status==='ok'?'✅ اتقبل — الإجمالي: '+totVal+' جنيه':(isStaff()?'⏳ طلب جديد — الإجمالي: '+totVal+' جنيه':'⏳ مستني موافقة المالك — الإجمالي: '+totVal+' جنيه')));
     if(isStaff()&&o.status==='new'){const b=el('button','✅ قبول وإرسال السعر');
       b.style.marginTop='6px';
       b.onclick=()=>{
@@ -214,25 +285,23 @@ if($('tmAdd'))$('tmAdd').onclick=()=>{
   renderTeam();alert('تمت إضافة المساعد للفريق ✓');
 };
 $('send').onclick=async()=>{
-  const lines=items.filter(p=>want[p.id]>0).map(p=>({id:p.id,name:p.name,qty:want[p.id]}));
+  const lines=items.filter(p=>want[p.id]>0).map(p=>({id:p.id,name:p.name,qty:want[p.id],price:Number(price[p.id]||p.price||0)}));
   if(!lines.length){alert('اكتب الكمية المطلوبة لأي صنف الأول');return}
   const cName=($('custName')?.value||'').trim()||who;
   const cPhone=($('custPhone')?.value||'').trim();
   if(!cPhone){alert('اكتب رقم التليفون للتواصل عشان نرد عليك');$('custPhone')?.focus();return}
-  try{$('send').disabled=true;await addDoc(orders,{uid:me,name:cName,phone:cPhone,lines,status:'new',ts:Date.now()});want={};render();setTab('orders');alert('طلبك وصل للمالك ✓')}
+  const total=lines.reduce((s,l)=>s+l.qty*l.price,0);
+  try{$('send').disabled=true;await addDoc(orders,{uid:me,name:cName,phone:cPhone,lines,total,status:'new',ts:Date.now()});want={};render();setTab('orders');alert('طلبك وصل للمالك ✓')}
   catch(e){fail(e)}finally{$('send').disabled=false}
 };
 
 function show(p){
   const d=$('dlg');
   d.replaceChildren(el('h2',p.name));
-  // 1) الصورة الكبيرة أول حاجة فوق
   if(p.img){const i=el('img');i.src=p.img;i.alt=p.name;d.append(i)}
   else{d.append(el('div','📷 مفيش صورة مضافة للمنتج ده لسه','no-img'))}
-  if(admin)d.append(el('p','السعر: '+p.price+' جنيه / '+p.unit));
-  // 2) التفاصيل الكاملة
+  d.append(el('p','السعر: '+(p.price||0)+' جنيه / '+(p.unit||'وحدة')));
   for(const [k,label] of FIELDS) d.append(el('h3',label),el('p',p[k]||'لسه متكتبش'));
-  // 3) الشهادة (ملف PDF أو صورة)
   d.append(el('h3','📄 شهادة المنتج (PDF / صورة)'));
   if(p.certPdf){
     const a=el('a','📥 فتح / تحميل شهادة المنتج (PDF)','pdf-btn');
@@ -266,12 +335,12 @@ function edit(p){
   const field=(k,label,type)=>{
     const e=el(type==='area'?'textarea':'input');
     if(type!=='area')e.type=type;
+    if(type==='number'){e.inputMode='decimal';e.step='any'}
     if(type!=='file')e.value=p[k]??'';
     inp[k]=e;
     d.append(el('h3',label),e);
     return e;
   };
-  // خانة كبيرة فوق أول حاجة لإضافة أو تصوير صورة المنتج
   const imgBox=el('div',null,'img-box');
   imgBox.append(el('strong','📷 صورة المنتج (تصوير أو اختيار من المعرض)'));
   const imgIn=el('input');imgIn.type='file';imgIn.accept='image/*';
@@ -287,7 +356,6 @@ function edit(p){
   field('unit','الوحدة (ك / عدد)','text');
   FIELDS.forEach(([k,l])=>field(k,l,'area'));
 
-  // خانة ثابتة لإرفاق شهادة المنتج PDF
   const pdfBox=el('div',null,'img-box');
   pdfBox.style.borderColor='#2563eb';
   pdfBox.append(el('strong','📄 إرفاق شهادة المنتج (ملف PDF)'));
@@ -346,7 +414,7 @@ onAuthStateChanged(getAuth(app),async user=>{
     }
     const rows=s=>s.docs.map(x=>({...x.data(),id:x.id}));
     stop.push(onSnapshot(col,s=>{items=rows(s).filter(x=>x.id!=='_meta').sort((a,b)=>a.ord-b.ord);render()},fail));
-    if(admin)stop.push(onSnapshot(prices,s=>{price=Object.fromEntries(s.docs.map(d=>[d.id,d.data().price]));render()},fail));
+    stop.push(onSnapshot(prices,s=>{price=Object.fromEntries(s.docs.map(d=>[d.id,d.data().price]));render()},()=>{}));
     stop.push(onSnapshot(isStaff()?orders:query(orders,where('uid','==',me)),s=>{list=rows(s).sort((a,b)=>b.ts-a.ts);drawOrders()},fail));
   }catch(e){fail(e)}
 });
