@@ -3698,7 +3698,7 @@ function showInvite(u){
       if($('miniAppts'))$('miniAppts').hidden=next!=='appts';
       if($('miniHomeList'))$('miniHomeList').hidden=next!=='home';
     }else if(next==='web'){
-      const a=arg===PEST.id?PEST:apps.find(x=>x.id===arg);
+      const a=arg===PEST.id?PEST:arg===PITCH.id?PITCH:apps.find(x=>x.id===arg);
       if(!a){go('hub',null,false);return}
       show('web');
       $('pWebTitle').textContent=(a.icon||'🧩')+' '+a.name;
@@ -3714,7 +3714,7 @@ function showInvite(u){
   }
   window.addEventListener('popstate',()=>{if(logged()&&state!=='hub')go('hub',null,false)});
   fab.onclick=goHome;$('pSvcHome').onclick=goHome;$('pWebHome').onclick=goHome;
-  $('pLogout').onclick=async()=>{try{P.hidden=true;fab.hidden=true;state='hub';frame.removeAttribute('src');delete frame.dataset.u}catch(e){}try{await signOut(auth)}catch(e){}try{authMode='login';renderAuth();view('vAuth')}catch(e){location.reload()}};
+  $('pLogout').onclick=()=>{const b=$('outBtn');if(b)b.click()};
   $('pWebReload').onclick=()=>{const u=frame.dataset.u;if(u){frame.src='about:blank';setTimeout(()=>{frame.src=u},50)}};
   $('pWebExt').onclick=()=>{const u=frame.dataset.u;if(u)window.open(u,'_blank','noopener')};
 
@@ -3728,7 +3728,8 @@ function showInvite(u){
   };
   const needCount=()=>Number(($('sNeed')&&$('sNeed').textContent)||0)||0;
   const PEST={id:'pest_builtin',icon:'🐀',name:'ماجيك سيرفس',url:new URL('pest.html',location.href).href};
-  const visibleApps=()=>[PEST,...apps.filter(a=>!a.adminOnly||isAdmin())];
+  const PITCH={id:'pitch_builtin',icon:'⚽',name:'حجز الملاعب',url:new URL('pitch.html',location.href).href};
+  const visibleApps=()=>[PEST,PITCH,...apps.filter(a=>!a.adminOnly||isAdmin())];
   function renderHub(){
     const hr=new Date().getHours();
     const greet=hr<5?'أهلاً':hr<12?'صباح الخير':'مساء الخير';

@@ -1,0 +1,68 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>حجز الملاعب</title>
+<style>body{margin:0;padding:12px;background:#10191b;color:#e8f0ef;font-family:Cairo,Tahoma,sans-serif}h2{color:#3fb5a8;font-size:17px}
+button,input{font:inherit;padding:8px;border-radius:8px;border:1px solid #2d3d42;background:#19252a;color:#e8f0ef}
+.row{display:flex;justify-content:space-between;align-items:center;gap:6px;background:#19252a;margin:5px 0;padding:8px;border-radius:8px}
+table{width:100%;text-align:center;border-collapse:collapse}td,th{border:1px solid #2d3d42;padding:5px}.n{width:48px}#msg{color:#ffb347;text-align:center}</style></head><body>
+<p id="msg">جاري التحميل…</p>
+<h2>⚽ الحجز</h2><input type="date" id="date"> <input id="cust" placeholder="اسم العميل (تليفون)" hidden><p id="price"></p>
+<div id="adm" hidden>سعر الصبح <input class="n" id="pd" type="number"> بالليل <input class="n" id="pn" type="number"> <button id="sp">حفظ</button></div>
+<div id="slots"></div>
+<h2>🏆 الدوري</h2><input id="team" placeholder="اسم الفريق"> <button id="addT">سجّل الفريق</button><div id="teams"></div>
+<p><button id="draw" hidden>🎲 اعمل القرعة (جدول جديد)</button></p><div id="matches"></div><table id="table"></table>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getFirestore,collection,doc,getDoc,setDoc,updateDoc,deleteDoc,addDoc,onSnapshot,query,where} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+const app=initializeApp({apiKey:"AIzaSyD_LxTc2gfOepn8Hip6Mwy66SaCkv593wU",authDomain:"program-sami.firebaseapp.com",projectId:"program-sami",appId:"1:121747158345:web:a2ee98883f5cee29ed9698"});
+const db=getFirestore(app),$=i=>document.getElementById(i);
+let me,who,admin=false,slots={},cfg={day:0,night:0},teams=[],matches=[],off;
+const el=(t,x)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;return e};
+const fail=e=>$('msg').textContent=e.code==='permission-denied'?'مش مسموح (راجع قواعد Firebase، أو الميعاد اتحجز)':'حصل خطأ: '+e.message;
+const btn=(x,f)=>{const b=el('button',x);b.onclick=()=>{$('msg').textContent='';f().catch(fail)};return b};
+const row=(x,...b)=>{const d=el('div');d.className='row';d.append(el('span',x),...b);return d};
+const today=new Date();$('date').value=[today.getFullYear(),today.getMonth()+1,today.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+function drawSlots(){
+  const day=$('date').value;$('price').textContent='سعر الساعة: الصبح '+cfg.day+' جنيه، من 5 المغرب '+cfg.night+' جنيه';
+  $('slots').replaceChildren(...Array.from({length:14},(_,i)=>i+10).map(h=>{
+    const ref=doc(db,'pitch_slots',day+'_'+h),s=slots[ref.id],time=(h%12||12)+(h<12?' ص':' م');
+    if(!s)return row(time+' — فاضي',btn('احجز',async()=>setDoc(ref,{date:day,uid:me,name:admin&&$('cust').value.trim()||who,status:admin?'ok':'new'})));
+    const b=[];
+    if(admin&&s.status==='new')b.push(btn('تأكيد',()=>updateDoc(ref,{status:'ok'})));
+    if(admin||s.uid===me&&s.status==='new')b.push(btn('إلغاء',()=>deleteDoc(ref)));
+    return row(time+' — '+(admin||s.uid===me?s.name+' ':'محجوز ')+(s.status==='ok'?'✅':'⏳'),...b);
+  }));
+}
+function watch(){off?.();off=onSnapshot(query(collection(db,'pitch_slots'),where('date','==',$('date').value)),s=>{slots=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));drawSlots()},fail)}
+$('date').onchange=watch;
+function drawCup(){
+  $('teams').replaceChildren(...teams.map(t=>row(t.name,...admin?[btn('حذف',()=>deleteDoc(doc(db,'pitch_teams',t.id)))]:[])));
+  $('matches').replaceChildren(...matches.map((m,i)=>{
+    if(!admin)return row(m.a+'  '+(m.ga??'-')+' : '+(m.gb??'-')+'  '+m.b);
+    const [x,y]=[m.ga,m.gb].map(v=>{const n=el('input');n.type='number';n.min=0;n.className='n';n.value=v??'';return n});
+    return row(m.a+' × '+m.b,x,y,btn('✔',async()=>{if(x.value===''||y.value==='')return;const c=matches.map(o=>({...o}));c[i].ga=+x.value;c[i].gb=+y.value;await setDoc(doc(db,'pitch_cup','now'),{matches:c})}));
+  }));
+  const t={};matches.forEach(m=>{for(const [n,f,g] of [[m.a,m.ga,m.gb],[m.b,m.gb,m.ga]]){const r=t[n]??={n,p:0,d:0,pts:0};if(f==null)continue;r.p++;r.d+=f-g;r.pts+=f>g?3:f===g?1:0}});
+  const line=(c,tag)=>{const tr=el('tr');tr.append(...c.map(v=>el(tag,v)));return tr};
+  $('table').replaceChildren(...matches.length?[line(['الفريق','لعب','فرق','نقاط'],'th'),...Object.values(t).sort((a,b)=>b.pts-a.pts||b.d-a.d).map(r=>line([r.n,r.p,r.d,r.pts],'td'))]:[]);
+}
+$('addT').onclick=async()=>{const n=$('team').value.trim();if(!n)return;if(teams.some(t=>t.name===n))return $('msg').textContent='الاسم متسجل';try{await addDoc(collection(db,'pitch_teams'),{name:n,uid:me});$('team').value=''}catch(e){fail(e)}};
+$('draw').onclick=()=>{
+  if(teams.length<2)return $('msg').textContent='محتاج فريقين على الأقل';
+  const b=$('draw');if(matches.length&&!b.dataset.sure){b.dataset.sure=1;b.textContent='هيمسح النتايج، دوس تاني للتأكيد';return}
+  delete b.dataset.sure;b.textContent='🎲 اعمل القرعة (جدول جديد)';
+  const n=teams.map(t=>t.name);for(let i=n.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[n[i],n[j]]=[n[j],n[i]]}
+  setDoc(doc(db,'pitch_cup','now'),{matches:n.flatMap((a,i)=>n.slice(i+1).map(c=>({a,b:c})))}).catch(fail);
+};
+$('sp').onclick=()=>setDoc(doc(db,'pitch_cup','cfg'),{day:+$('pd').value||0,night:+$('pn').value||0}).catch(fail);
+onAuthStateChanged(getAuth(app),async u=>{
+  if(!u)return $('msg').textContent='سجّل دخولك في التطبيق الأول';
+  try{
+    const p=(await getDoc(doc(db,'users',u.uid))).data()||{};me=u.uid;who=p.name||u.email;admin=p.role==='admin';
+    $('adm').hidden=$('cust').hidden=$('draw').hidden=!admin;$('msg').textContent='';
+    watch();
+    onSnapshot(collection(db,'pitch_teams'),s=>{teams=s.docs.map(d=>({...d.data(),id:d.id}));drawCup()},fail);
+    onSnapshot(doc(db,'pitch_cup','now'),s=>{matches=s.data()?.matches||[];drawCup()},fail);
+    onSnapshot(doc(db,'pitch_cup','cfg'),s=>{cfg=s.data()||cfg;$('pd').value=cfg.day;$('pn').value=cfg.night;drawSlots()},fail);
+  }catch(e){fail(e)}
+});
+</script></body></html>
