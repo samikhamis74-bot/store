@@ -13,7 +13,14 @@ const getMyDeviceId=()=>{
   }catch(e){return 'd_temp'}
 };
 
-let me=null,name='',admin=false,open=[],myPin='',deviceBlocked=false,reqs=[],devReqs=[],users=[],accessMap={},subs=[];
+const ROLE_LABELS={
+  client:'عميل (شراء وطلب فقط)',
+  employee:'موظف (مراجعة ومتابعة)',
+  super_manager:'سوبر مانجر (كل البرامج)'
+};
+const roleLabel=r=>ROLE_LABELS[r]||ROLE_LABELS.client;
+
+let me=null,name='',admin=false,isSuper=false,open=[],myPin='',deviceBlocked=false,reqs=[],devReqs=[],users=[],accessMap={},subs=[];
 const unlockedKey=()=>'portal-user-pin-ok-'+(me?me.uid:'anon');
 const isUnlockedForUser=(pin)=>!pin||sessionStorage.getItem(unlockedKey())===String(pin);
 
@@ -49,9 +56,9 @@ function showDeviceBlocked(devId){
 }
 function hideDeviceBlocked(){const ov=document.getElementById('devBlockOv');if(ov)ov.remove()}
 
-// لا يفتح إلا البرامج المسموح بيها فقط في open — ولو عليه باسورد خاص لازم يدخله الأول
+// لا يفتح إلا البرامج المسموح بيها فقط في open — ولو سوبر مانجر يفتحله الكل
 const locked=t=>{
-  if(admin)return false;
+  if(admin||isSuper)return false;
   if(deviceBlocked)return true;
   const n=nameOf(t);
   if(FREE.includes(n))return false;
@@ -67,7 +74,6 @@ grid.addEventListener('click',async e=>{
   e.preventDefault();e.stopImmediatePropagation();
   if(deviceBlocked){showDeviceBlocked(getMyDeviceId());return}
   const a=nameOf(t);
-  // لو البرنامج مسموح له فعلاً بس محتاج يدخل باسورده الخاص
   if(open.includes(a)&&myPin&&!isUnlockedForUser(myPin)){
     const entered=prompt('🔒 اكتب الباسورد الخاص بك لفتح برنامج «'+a+'»:');
     if(entered!==null){
@@ -90,7 +96,7 @@ grid.addEventListener('click',async e=>{
 const btn=(x,fn,bg)=>{const b=el('button',x);b.type='button';if(bg)b.style.cssText='background:'+bg+';color:#fff;font-weight:700;padding:4px 10px;border:0;border-radius:6px';b.onclick=()=>fn().catch(e=>alert(e.code));return b};
 const grant=(uid,a,on)=>setDoc(doc(db,'app_access',uid),{open:on?arrayUnion(a):arrayRemove(a)},{merge:true});
 
-async function createPortalUser(uName,uEmail,uPass,uPhone,selectedApps,submitBtn){
+async function createPortalUser(uName,uEmail,uPass,uPhone,uType,selectedApps,submitBtn){
   uName=uName.trim();uEmail=uEmail.trim();uPass=uPass.trim();uPhone=uPhone.trim();
   if(!uName||!uEmail||uPass.length<6){
     alert('اكتب الاسم والإيميل والباسورد (6 حروف أو أرقام على الأقل)');
@@ -103,19 +109,23 @@ async function createPortalUser(uName,uEmail,uPass,uPhone,selectedApps,submitBtn
     const secAuth=getAuth(secApp);
     const cred=await createUserWithEmailAndPassword(secAuth,uEmail,uPass);
     const newUid=cred.user.uid;
+    const isSM=uType==='super_manager';
     await setDoc(doc(db,'users',newUid),{
-      name:uName,email:uEmail,phone:uPhone,role:'user',createdAt:Date.now()
+      name:uName,email:uEmail,phone:uPhone,role:'user',accountType:uType,createdAt:Date.now()
     },{merge:true});
     await setDoc(doc(db,'app_access',newUid),{
-      open:selectedApps,userPin:uPass,boundDeviceId:''
+      open:isSM?tiles().map(nameOf).filter(Boolean):selectedApps,
+      userPin:uPass,
+      accountType:uType,
+      boundDeviceId:''
     },{merge:true});
     try{await signOut(secAuth)}catch(_){}
-    const appsTxt=selectedApps.length?selectedApps.join('، '):'ولا برنامج (كله مقفول)';
-    alert('✅ تم إضافة الحساب بنجاح!\nالاسم: '+uName+'\nالإيميل: '+uEmail+'\nالباسورد: '+uPass+'\nالبرامج المفتوحة: '+appsTxt);
+    const appsTxt=isSM?'كل البرامج (سوبر مانجر)':(selectedApps.length?selectedApps.join('، '):'ولا برنامج (كله مقفول)');
+    alert('✅ تم إضافة الحساب بنجاح!\nالاسم: '+uName+'\nالصفة: '+roleLabel(uType)+'\nالإيميل: '+uEmail+'\nالباسورد: '+uPass+'\nالبرامج: '+appsTxt);
     return true;
   }catch(e){
     const msg=e.code==='auth/email-already-in-use'
-      ?'الإيميل ده مستخدم قبل كده! اختاره من القائمة اللي تحت عشان تعدّل برامجه.'
+      ?'الإيميل ده مستخدم قبل كده! اختاره من القائمة اللي تحت عشان تعدّل برامجه أو صفته.'
       :(e.code==='auth/invalid-email'?'صيغة الإيميل غير صحيحة.':'حصل خطأ: '+(e.message||e.code));
     alert('❌ '+msg);
     return false;
@@ -129,17 +139,23 @@ function draw(){
   panel.hidden=!admin;if(!admin)return;
   const allNames=tiles().map(nameOf).filter(a=>a&&!FREE.includes(a));
 
-  // 0) فورم إضافة عميل أو موظف جديد + تحديد البرامج (المربعات الزرقاء) في نفس المكان
+  // 0) فورم إضافة عميل أو موظف أو سوبر مانجر جديد + تحديد البرامج
   const addBox=el('div');
   addBox.style.cssText='margin:10px 0;padding:12px;border:1px solid #3fb5a8;border-radius:12px;background:rgba(63,181,168,.07)';
-  addBox.append(el('strong','➕ إضافة عميل أو موظف جديد:'));
+  addBox.append(el('strong','➕ إضافة حساب جديد:'));
   const fGrid=el('div');
   fGrid.style.cssText='display:grid;gap:8px;margin-top:8px';
   const iName=el('input');iName.type='text';iName.placeholder='الاسم';
   const iEmail=el('input');iEmail.type='email';iEmail.placeholder='الإيميل (مثال: omar@gmail.com)';
   const iPass=el('input');iPass.type='text';iPass.placeholder='الباسورد (6 حروف أو أرقام على الأقل)';
   const iPhone=el('input');iPhone.type='tel';iPhone.placeholder='رقم التليفون / واتساب (اختياري)';
-  [iName,iEmail,iPass,iPhone].forEach(inp=>{inp.style.cssText='width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:#0f171a;color:#fff'});
+  const iRole=el('select');
+  iRole.append(
+    new Option('👤 عميل (شراء وطلب فقط)','client'),
+    new Option('👷 موظف (مراجعة ومتابعة)','employee'),
+    new Option('⭐ سوبر مانجر (كل البرامج)','super_manager')
+  );
+  [iName,iEmail,iPass,iPhone,iRole].forEach(inp=>{inp.style.cssText='width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:#0f171a;color:#fff'});
 
   const pickLbl=el('strong','✅ اختار البرامج اللي الباسورد ده هيفتحها بس:');
   pickLbl.style.cssText='margin-top:6px;display:block;color:#3fb5a8;font-size:.9rem';
@@ -151,21 +167,26 @@ function draw(){
     l.append(c,' '+a);pickBox.append(l);
   });
 
+  iRole.onchange=()=>{
+    const isSM=iRole.value==='super_manager';
+    pickBox.querySelectorAll('input[type=checkbox]').forEach(c=>{if(isSM)c.checked=true});
+  };
+
   const addBtn=el('button','➕ إضافة الحساب');
   addBtn.type='button';
   addBtn.style.cssText='width:100%;padding:11px;border:0;border-radius:10px;background:#3fb5a8;color:#06211e;font-weight:800;font-size:.95rem;cursor:pointer';
   addBtn.onclick=async()=>{
     const selectedApps=[...pickBox.querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value);
-    const ok=await createPortalUser(iName.value,iEmail.value,iPass.value,iPhone.value,selectedApps,addBtn);
+    const ok=await createPortalUser(iName.value,iEmail.value,iPass.value,iPhone.value,iRole.value,selectedApps,addBtn);
     if(ok){
-      iName.value='';iEmail.value='';iPass.value='';iPhone.value='';
+      iName.value='';iEmail.value='';iPass.value='';iPhone.value='';iRole.value='client';
       pickBox.querySelectorAll('input[type=checkbox]').forEach(c=>{c.checked=false});
     }
   };
-  fGrid.append(iName,iEmail,iPass,iPhone,pickLbl,pickBox,addBtn);
+  fGrid.append(iName,iEmail,iPass,iPhone,iRole,pickLbl,pickBox,addBtn);
   addBox.append(fGrid);
 
-  // 1) طلبات تبديل التليفون (✓ قبول / ✕ رفض)
+  // 1) طلبات تبديل التليفون
   const devBox=el('div');
   if(devReqs.length){
     devBox.append(el('strong','📱 طلبات تبديل التليفون ('+devReqs.length+'):'));
@@ -199,17 +220,26 @@ function draw(){
     list.append(d);
   });
 
-  // 3) اختيار موظف/عميل موجود لتعديل برامجه أو باسورده
-  const sel=el('select');sel.append(new Option('اختار موظف أو عميل لتعديل صلاحياته',''));
+  // 3) اختيار حساب موجود لتعديل صفته أو برامجه أو باسورده
+  const sel=el('select');sel.append(new Option('اختار حساب لتعديل صلاحياته أو صفته',''));
   users.forEach(u=>{
-    const pin=(accessMap[u.id]?.userPin)||'';
-    const label=u.name+(u.email?' ('+u.email+')':'')+(pin?' — 🔑 '+pin:'');
+    const a=accessMap[u.id]||{};
+    const pin=a.userPin||'';
+    const rType=a.accountType||u.accountType||'client';
+    const label=u.name+' ['+roleLabel(rType).split(' ')[0]+']'+(u.email?' ('+u.email+')':'')+(pin?' — 🔑 '+pin:'');
     sel.append(new Option(label,u.id));
   });
 
   const userPinBox=el('div');
   userPinBox.hidden=true;
   userPinBox.style.cssText='display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:10px 0;padding:10px;border:1px dashed var(--accent,#3fb5a8);border-radius:10px';
+  const roleEditSel=el('select');
+  roleEditSel.append(
+    new Option('👤 عميل (شراء وطلب فقط)','client'),
+    new Option('👷 موظف (مراجعة ومتابعة)','employee'),
+    new Option('⭐ سوبر مانجر (كل البرامج)','super_manager')
+  );
+  roleEditSel.style.cssText='width:100%;padding:8px;border-radius:8px;background:#0f171a;color:#fff;border:1px solid rgba(255,255,255,.2)';
   const pinLbl=el('strong','🔑 الباسورد الخاص بهذا الحساب فقط:');
   const pinIn=el('input');pinIn.type='text';pinIn.placeholder='اكتب باسورد خاص';
   pinIn.style.cssText='width:140px;text-align:center;font-weight:700';
@@ -223,10 +253,21 @@ function draw(){
   sel.onchange=async()=>{
     box.textContent='';countEl.textContent='';userPinBox.hidden=true;
     const uid=sel.value;if(!uid)return;
+    const uObj=users.find(x=>x.id===uid)||{};
     const data=(await getDoc(doc(db,'app_access',uid))).data()||{};
     const has=data.open||[];
     pinIn.value=data.userPin||'';
+    roleEditSel.value=data.accountType||uObj.accountType||'client';
     userPinBox.hidden=false;
+
+    roleEditSel.onchange=async()=>{
+      const r=roleEditSel.value;
+      try{
+        await setDoc(doc(db,'users',uid),{accountType:r},{merge:true});
+        await setDoc(doc(db,'app_access',uid),{accountType:r},{merge:true});
+        alert('✅ تم تحديث الصفة إلى: '+roleLabel(r));
+      }catch(e){alert('تعذر التحديث: '+e.code)}
+    };
 
     pinSave.onclick=async()=>{
       const v=pinIn.value.trim();
@@ -259,21 +300,22 @@ function draw(){
     updCount();
   };
 
-  userPinBox.append(pinLbl,pinIn,pinSave,pinClear,devReset);
+  userPinBox.append(roleEditSel,pinLbl,pinIn,pinSave,pinClear,devReset);
 
-  // 4) قائمة سريعة بكل الحسابات والباسورد والبرامج المفتوحة لكل واحد
+  // 4) قائمة سريعة بكل الحسابات + الصفة + الباسورد + البرامج المفتوحة
   const dirBox=el('div');
   dirBox.style.cssText='margin-top:12px;border-top:1px solid rgba(255,255,255,.12);padding-top:10px';
-  dirBox.append(el('strong','📋 الحسابات المسجّلة والباسورد الخاص بكل واحد ('+users.length+'):'));
+  dirBox.append(el('strong','📋 الحسابات المسجّلة والوظيفة والباسورد ('+users.length+'):'));
   if(!users.length){
     dirBox.append(el('p','لا يوجد حسابات مضافة بعد.'));
   }else{
     users.forEach(u=>{
       const a=accessMap[u.id]||{};
+      const rType=a.accountType||u.accountType||'client';
       const row=el('div');
       row.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px;margin:6px 0;border-radius:8px;background:rgba(255,255,255,.04);font-size:.88rem';
-      const openList=(a.open&&a.open.length)?a.open.join('، '):'كله مقفول';
-      const info=el('div',(u.name||'بدون اسم')+' — '+(u.email||'')+(u.phone?' — '+u.phone:'')+' | البرامج: '+openList);
+      const openList=rType==='super_manager'?'كل البرامج':((a.open&&a.open.length)?a.open.join('، '):'كله مقفول');
+      const info=el('div',(u.name||'بدون اسم')+' ['+roleLabel(rType)+'] — '+(u.email||'')+(u.phone?' — '+u.phone:'')+' | البرامج: '+openList);
       const pinBadge=el('span',a.userPin?('🔑 '+a.userPin):'بدون باسورد');
       pinBadge.style.cssText='padding:3px 8px;border-radius:6px;font-weight:700;background:'+(a.userPin?'rgba(63,181,168,.2)':'rgba(255,255,255,.1)');
       row.append(info,pinBadge);
@@ -286,7 +328,7 @@ function draw(){
 }
 
 onAuthStateChanged(auth,async u=>{
-  subs.forEach(f=>f());subs=[];me=u;admin=false;open=[];myPin='';deviceBlocked=false;reqs=[];devReqs=[];users=[];accessMap={};hideDeviceBlocked();mark();
+  subs.forEach(f=>f());subs=[];me=u;admin=false;isSuper=false;open=[];myPin='';deviceBlocked=false;reqs=[];devReqs=[];users=[];accessMap={};hideDeviceBlocked();mark();
   if(!u)return;
   const p=(await getDoc(doc(db,'users',u.uid))).data()||{};
   name=p.name||u.email;
@@ -312,6 +354,7 @@ onAuthStateChanged(auth,async u=>{
       const d=s.data()||{};
       open=d.open||[];
       myPin=d.userPin||'';
+      isSuper=(d.accountType||p.accountType)==='super_manager';
       const bound=d.boundDeviceId||'';
       if(!bound){
         try{await setDoc(doc(db,'app_access',u.uid),{boundDeviceId:myDev},{merge:true})}catch(_){}
