@@ -348,7 +348,22 @@ function draw(){
           alert('تم حذف الحساب بنجاح ✓');
         }catch(e){alert('تعذر الحذف: '+(e.code||e.message))}
       };
-      actions.append(pinBadge,delBtn);
+      const copyBtn=el('button','📋 نسخ');
+      copyBtn.type='button';
+      copyBtn.style.cssText='padding:4px 10px;border:0;border-radius:6px;background:#3fb5a8;color:#06211e;font-weight:700;cursor:pointer';
+      copyBtn.onclick=async()=>{
+        const txt='الإيميل: '+(u.email||'')+'\nالباسورد: '+(a.userPin||'بدون باسورد')+'\nالرابط: https://samikhamis74-bot.github.io/store/';
+        try{
+          await navigator.clipboard.writeText(txt);
+          copyBtn.textContent='✓ اتنسخ';
+          setTimeout(()=>{copyBtn.textContent='📋 نسخ'},1500);
+        }catch(_){
+          const ta=el('textarea');ta.value=txt;document.body.append(ta);ta.select();
+          try{document.execCommand('copy');copyBtn.textContent='✓ اتنسخ';setTimeout(()=>{copyBtn.textContent='📋 نسخ'},1500)}catch(__){alert(txt)}
+          ta.remove();
+        }
+      };
+      actions.append(pinBadge,copyBtn,delBtn);
       row.append(info,actions);
       rowsWrap.append(row);
     });
