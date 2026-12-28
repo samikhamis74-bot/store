@@ -302,26 +302,60 @@ function draw(){
 
   userPinBox.append(roleEditSel,pinLbl,pinIn,pinSave,pinClear,devReset);
 
-  // 4) قائمة سريعة بكل الحسابات + الصفة + الباسورد + البرامج المفتوحة
-  const dirBox=el('div');
+  // 4) قائمة قابلة للطي + بحث بالاسم/التليفون/الإيميل + زر حذف جنب الباسورد
+  const dirBox=el('details');
+  dirBox.open=false;
   dirBox.style.cssText='margin-top:12px;border-top:1px solid rgba(255,255,255,.12);padding-top:10px';
-  dirBox.append(el('strong','📋 الحسابات المسجّلة والوظيفة والباسورد ('+users.length+'):'));
-  if(!users.length){
-    dirBox.append(el('p','لا يوجد حسابات مضافة بعد.'));
-  }else{
-    users.forEach(u=>{
+  const dirSum=el('summary','📋 الحسابات المسجّلة والوظيفة والباسورد ('+users.length+')');
+  dirSum.style.cssText='font-weight:800;cursor:pointer;padding:6px 0;color:#3fb5a8';
+  const searchIn=el('input');
+  searchIn.type='search';
+  searchIn.placeholder='🔍 ابحث بالاسم أو رقم التليفون أو الإيميل...';
+  searchIn.style.cssText='width:100%;box-sizing:border-box;padding:10px;margin:8px 0;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:#0f171a;color:#fff';
+  const rowsWrap=el('div');
+  const renderRows=()=>{
+    const q=(searchIn.value||'').trim().toLowerCase();
+    rowsWrap.textContent='';
+    const filtered=users.filter(u=>{
+      if(!q)return true;
+      return (u.name||'').toLowerCase().includes(q)
+        ||(u.email||'').toLowerCase().includes(q)
+        ||(u.phone||'').toLowerCase().includes(q);
+    });
+    if(!filtered.length){
+      rowsWrap.append(el('p',q?'مفيش نتيجة للبحث ده.':'لا يوجد حسابات مضافة بعد.'));
+      return;
+    }
+    filtered.forEach(u=>{
       const a=accessMap[u.id]||{};
       const rType=a.accountType||u.accountType||'client';
       const row=el('div');
       row.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px;margin:6px 0;border-radius:8px;background:rgba(255,255,255,.04);font-size:.88rem';
       const openList=rType==='super_manager'?'كل البرامج':((a.open&&a.open.length)?a.open.join('، '):'كله مقفول');
       const info=el('div',(u.name||'بدون اسم')+' ['+roleLabel(rType)+'] — '+(u.email||'')+(u.phone?' — '+u.phone:'')+' | البرامج: '+openList);
+      const actions=el('div');
+      actions.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap';
       const pinBadge=el('span',a.userPin?('🔑 '+a.userPin):'بدون باسورد');
       pinBadge.style.cssText='padding:3px 8px;border-radius:6px;font-weight:700;background:'+(a.userPin?'rgba(63,181,168,.2)':'rgba(255,255,255,.1)');
-      row.append(info,pinBadge);
-      dirBox.append(row);
+      const delBtn=el('button','🗑 حذف');
+      delBtn.type='button';
+      delBtn.style.cssText='padding:4px 10px;border:0;border-radius:6px;background:#c0453d;color:#fff;font-weight:700;cursor:pointer';
+      delBtn.onclick=async()=>{
+        if(!confirm('متأكد إنك عايز تحذف حساب «'+(u.name||u.email)+'»؟'))return;
+        try{
+          await deleteDoc(doc(db,'users',u.id));
+          await deleteDoc(doc(db,'app_access',u.id));
+          alert('تم حذف الحساب بنجاح ✓');
+        }catch(e){alert('تعذر الحذف: '+(e.code||e.message))}
+      };
+      actions.append(pinBadge,delBtn);
+      row.append(info,actions);
+      rowsWrap.append(row);
     });
-  }
+  };
+  searchIn.oninput=renderRows;
+  renderRows();
+  dirBox.append(dirSum,searchIn,rowsWrap);
 
   const totalReqs=reqs.length+devReqs.length;
   panel.replaceChildren(el('summary','🔐 صلاحيات البرامج والأجهزة ('+totalReqs+' طلب)'),addBox,devBox,list,sel,userPinBox,countEl,box,dirBox);
