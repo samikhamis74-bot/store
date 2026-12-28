@@ -136,7 +136,7 @@ function updateTotalsUI(){
 }
 
 function render(){
-  items.forEach(x=>x.price=Number(price[x.id]||0));
+  items.forEach(x=>{const mp=Number(price[x.id]||0);x.price=mp>0?mp:(Number(x.price)||0)});
   $('rows').replaceChildren(...items.map(p=>{
     const tr=el('tr'), n=el('td'), b=el('button',p.name,'name');
     b.onclick=()=>show(p); n.append(b); tr.append(n);
@@ -151,7 +151,7 @@ function render(){
         tdTot.textContent=p.price*(Number(p.qty)||0);
         updateTotalsUI();
       };
-      inP.onchange=()=>setDoc(doc(prices,p.id),{price:+inP.value||0}).catch(fail);
+      inP.onchange=()=>{const v=+inP.value||0;setDoc(doc(prices,p.id),{price:v}).catch(()=>{});updateDoc(doc(col,p.id),{price:v}).catch(fail)};
       tdP.append(inP); tr.append(tdP);
 
       // العدد قابل للتعديل المباشر بالأرقام
@@ -388,8 +388,8 @@ function edit(p){
           o[k]=inp[k].type==='number'?+inp[k].value||0:inp[k].value.trim();
         }
       }
-      const ref=p.id?doc(col,p.id):doc(col), cost=+inp.price.value||0; delete o.price;
-      await setDoc(ref,o); await setDoc(doc(prices,ref.id),{price:cost}); d.close();
+      const ref=p.id?doc(col,p.id):doc(col), cost=+inp.price.value||0; o.price=cost;
+      await setDoc(ref,o); try{await setDoc(doc(prices,ref.id),{price:cost})}catch(_){} d.close();
     }catch(e){save.disabled=false;save.textContent='💾 حفظ التعديلات';alert(e.message||'فشل الحفظ');fail(e)}
   };
   const r=el('div');r.style.cssText='display:flex;gap:8px;margin-top:10px';
@@ -414,7 +414,7 @@ onAuthStateChanged(getAuth(app),async user=>{
     }
     const rows=s=>s.docs.map(x=>({...x.data(),id:x.id}));
     stop.push(onSnapshot(col,s=>{items=rows(s).filter(x=>x.id!=='_meta').sort((a,b)=>a.ord-b.ord);render()},fail));
-    stop.push(onSnapshot(prices,s=>{price=Object.fromEntries(s.docs.map(d=>[d.id,d.data().price]));render()},()=>{}));
+    stop.push(onSnapshot(prices,s=>{price=Object.fromEntries(s.docs.map(d=>[d.id,d.data().price]));if(admin){s.docs.forEach(d=>{const it=items.find(x=>x.id===d.id);const pv=Number(d.data().price)||0;if(it&&pv>0&&Number(it.price||0)!==pv){updateDoc(doc(col,d.id),{price:pv}).catch(()=>{})}})}render()},()=>{}));
     stop.push(onSnapshot(isStaff()?orders:query(orders,where('uid','==',me)),s=>{list=rows(s).sort((a,b)=>b.ts-a.ts);drawOrders()},fail));
   }catch(e){fail(e)}
 });
