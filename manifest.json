@@ -2,7 +2,7 @@
   "name": "sami khamis",
   "short_name": "sami khamis",
   "description": "نظام إدارة المخزون والجرد - Samy Khamis",
-  "start_url": "./camera.html",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
