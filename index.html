@@ -11,7 +11,7 @@
   --warn:#f59e0b;--red:#ef4444;--txt:#f2fff5;--mut:#8fb59c;
 }
 *{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:radial-gradient(circle at top,#10311d 0%,#06100c 58%);color:var(--txt);min-height:100vh;padding-bottom:90px}
+body{margin:0;background:linear-gradient(180deg,rgba(6,16,12,.72) 0%,rgba(6,16,12,.90) 65%,#06100c 100%),url('./1798510890189.png') center/cover fixed no-repeat,radial-gradient(circle at top,#10311d 0%,#06100c 58%);color:var(--txt);min-height:100vh;padding-bottom:90px}
 header{position:sticky;top:0;z-index:20;background:rgba(6,16,12,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .brand{display:flex;align-items:center;gap:8px;font-weight:900;font-size:1.15rem;letter-spacing:-.2px}
 .brand .dot{width:10px;height:10px;border-radius:50%;background:var(--neon);box-shadow:0 0 12px var(--neon)}
@@ -83,7 +83,7 @@ nav.tabs button.center{transform:translateY(-10px);background:var(--neon);color:
   <div class="brand"><span class="dot"></span> ساكورا <span class="badge" id="roleBadge">لاعب</span></div>
   <div class="row" style="gap:6px">
     <button class="sm sec" id="btnShareApp" title="شارك التطبيق">📲 مشاركة</button>
-    <button class="sm sec" id="btnOpenSettings" title="الإعدادات والصيانة">⚙️</button>
+    <button class="sm sec" id="btnOpenSettings" onclick="document.getElementById('settingsModal').classList.remove('hide')" title="الإعدادات والصيانة">⚙️</button>
     <button class="sm sec" id="btnSwitch">خروج</button>
   </div>
 </header>
@@ -251,6 +251,33 @@ nav.tabs button.center{transform:translateY(-10px);background:var(--neon);color:
   <button data-v="vAdmin" id="navAdmin"><span>👑</span><span>الأونر</span></button>
 </nav>
 
+<div id="settingsModal" class="hide" style="position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:14px">
+  <div class="card" style="width:100%;max-width:420px;margin:0">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <h3 style="margin:0">⚙️ الإعدادات والدعم الفني</h3>
+      <button class="sm sec" id="btnCloseSettings" onclick="document.getElementById('settingsModal').classList.add('hide')">✕</button>
+    </div>
+
+    <div style="display:grid;gap:8px">
+      <button id="btnCopyAppLink" type="button">📲 نسخ / مشاركة رابط التطبيق لزملائك</button>
+      <a id="waSupportLink" target="_blank" style="text-decoration:none">
+        <button type="button" class="sec" style="width:100%;background:#128c7e;color:#fff;border:0">💬 واتساب الصيانة والدعم (01069969955)</button>
+      </a>
+
+      <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px">
+        <strong style="font-size:.88rem;color:#c9ffd0">🛠️ الصيانة الذاتية (إصلاح تلقائي للتطبيق)</strong>
+        <p style="font-size:.78rem;color:var(--mut);margin:4px 0 8px">لو حصل أي تهنيج أو الشاشة ما بتتحدثش، دوس الزر ده هيصلّح الكاش ويجدّد التطبيق تلقائيًا.</p>
+        <button id="btnSelfRepair" type="button" class="warn" style="width:100%">🔧 إصلاح وتحديث التطبيق تلقائيًا</button>
+      </div>
+
+      <div id="ownerWaEdit" class="hide" style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px">
+        <label style="font-size:.8rem;color:var(--mut)">تعديل رقم واتساب الدعم (للأونر فقط):</label>
+        <div class="row" style="margin-top:6px">
+          <input id="inSupportWa" placeholder="201069969955" style="flex:1">
+          <button class="sm" id="btnSaveWa" type="button">حفظ</button>
+        </div>
+      </div>
+    </div>
 <script>
 const KEY='sakora_db_v1';
 const AREAS=['الكل','الحي السادس','الحي الأول','الحي المتميز','الشيخ زايد'];
@@ -624,33 +651,7 @@ function start(){
 start();
 </script>
 
-<div id="settingsModal" class="hide" style="position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:14px">
-  <div class="card" style="width:100%;max-width:420px;margin:0">
-    <div class="row" style="justify-content:space-between;margin-bottom:10px">
-      <h3 style="margin:0">⚙️ الإعدادات والدعم الفني</h3>
-      <button class="sm sec" id="btnCloseSettings">✕</button>
-    </div>
 
-    <div style="display:grid;gap:8px">
-      <button id="btnCopyAppLink" type="button">📲 نسخ / مشاركة رابط التطبيق لزملائك</button>
-      <a id="waSupportLink" target="_blank" style="text-decoration:none">
-        <button type="button" class="sec" style="width:100%;background:#128c7e;color:#fff;border:0">💬 واتساب الصيانة والدعم (01069969955)</button>
-      </a>
-
-      <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px">
-        <strong style="font-size:.88rem;color:#c9ffd0">🛠️ الصيانة الذاتية (إصلاح تلقائي للتطبيق)</strong>
-        <p style="font-size:.78rem;color:var(--mut);margin:4px 0 8px">لو حصل أي تهنيج أو الشاشة ما بتتحدثش، دوس الزر ده هيصلّح الكاش ويجدّد التطبيق تلقائيًا.</p>
-        <button id="btnSelfRepair" type="button" class="warn" style="width:100%">🔧 إصلاح وتحديث التطبيق تلقائيًا</button>
-      </div>
-
-      <div id="ownerWaEdit" class="hide" style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px">
-        <label style="font-size:.8rem;color:var(--mut)">تعديل رقم واتساب الدعم (للأونر فقط):</label>
-        <div class="row" style="margin-top:6px">
-          <input id="inSupportWa" placeholder="201069969955" style="flex:1">
-          <button class="sm" id="btnSaveWa" type="button">حفظ</button>
-        </div>
-      </div>
-    </div>
   </div>
 </div>
 
