@@ -1,68 +1,790 @@
-<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>حجز الملاعب</title>
-<style>body{margin:0;padding:12px;background:#10191b;color:#e8f0ef;font-family:Cairo,Tahoma,sans-serif}h2{color:#3fb5a8;font-size:17px}
-button,input{font:inherit;padding:8px;border-radius:8px;border:1px solid #2d3d42;background:#19252a;color:#e8f0ef}
-.row{display:flex;justify-content:space-between;align-items:center;gap:6px;background:#19252a;margin:5px 0;padding:8px;border-radius:8px}
-table{width:100%;text-align:center;border-collapse:collapse}td,th{border:1px solid #2d3d42;padding:5px}.n{width:48px}#msg{color:#ffb347;text-align:center}</style></head><body>
-<p id="msg">جاري التحميل…</p>
-<h2>⚽ الحجز</h2><input type="date" id="date"> <input id="cust" placeholder="اسم العميل (تليفون)" hidden><p id="price"></p>
-<div id="adm" hidden>سعر الصبح <input class="n" id="pd" type="number"> بالليل <input class="n" id="pn" type="number"> <button id="sp">حفظ</button></div>
-<div id="slots"></div>
-<h2>🏆 الدوري</h2><input id="team" placeholder="اسم الفريق"> <button id="addT">سجّل الفريق</button><div id="teams"></div>
-<p><button id="draw" hidden>🎲 اعمل القرعة (جدول جديد)</button></p><div id="matches"></div><table id="table"></table>
-<script type="module">
-import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import {getAuth,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getFirestore,collection,doc,getDoc,setDoc,updateDoc,deleteDoc,addDoc,onSnapshot,query,where} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-const app=initializeApp({apiKey:"AIzaSyD_LxTc2gfOepn8Hip6Mwy66SaCkv593wU",authDomain:"program-sami.firebaseapp.com",projectId:"program-sami",appId:"1:121747158345:web:a2ee98883f5cee29ed9698"});
-const db=getFirestore(app),$=i=>document.getElementById(i);
-let me,who,admin=false,slots={},cfg={day:0,night:0},teams=[],matches=[],off;
-const el=(t,x)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;return e};
-const fail=e=>$('msg').textContent=e.code==='permission-denied'?'مش مسموح (راجع قواعد Firebase، أو الميعاد اتحجز)':'حصل خطأ: '+e.message;
-const btn=(x,f)=>{const b=el('button',x);b.onclick=()=>{$('msg').textContent='';f().catch(fail)};return b};
-const row=(x,...b)=>{const d=el('div');d.className='row';d.append(el('span',x),...b);return d};
-const today=new Date();$('date').value=[today.getFullYear(),today.getMonth()+1,today.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
-function drawSlots(){
-  const day=$('date').value;$('price').textContent='سعر الساعة: الصبح '+cfg.day+' جنيه، من 5 المغرب '+cfg.night+' جنيه';
-  $('slots').replaceChildren(...Array.from({length:14},(_,i)=>i+10).map(h=>{
-    const ref=doc(db,'pitch_slots',day+'_'+h),s=slots[ref.id],time=(h%12||12)+(h<12?' ص':' م');
-    if(!s)return row(time+' — فاضي',btn('احجز',async()=>setDoc(ref,{date:day,uid:me,name:admin&&$('cust').value.trim()||who,status:admin?'ok':'new'})));
-    const b=[];
-    if(admin&&s.status==='new')b.push(btn('تأكيد',()=>updateDoc(ref,{status:'ok'})));
-    if(admin||s.uid===me&&s.status==='new')b.push(btn('إلغاء',()=>deleteDoc(ref)));
-    return row(time+' — '+(admin||s.uid===me?s.name+' ':'محجوز ')+(s.status==='ok'?'✅':'⏳'),...b);
-  }));
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>ساكورا — احجز ملعبك في ثواني</title>
+<style>
+:root{
+  --bg:#06100c;--bg2:#0b1b14;--card:#10251c;--card2:#153125;
+  --line:rgba(116,247,120,.16);--neon:#62f53a;--neon2:#22c55e;
+  --warn:#f59e0b;--red:#ef4444;--txt:#f2fff5;--mut:#8fb59c;
 }
-function watch(){off?.();off=onSnapshot(query(collection(db,'pitch_slots'),where('date','==',$('date').value)),s=>{slots=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));drawSlots()},fail)}
-$('date').onchange=watch;
-function drawCup(){
-  $('teams').replaceChildren(...teams.map(t=>row(t.name,...admin?[btn('حذف',()=>deleteDoc(doc(db,'pitch_teams',t.id)))]:[])));
-  $('matches').replaceChildren(...matches.map((m,i)=>{
-    if(!admin)return row(m.a+'  '+(m.ga??'-')+' : '+(m.gb??'-')+'  '+m.b);
-    const [x,y]=[m.ga,m.gb].map(v=>{const n=el('input');n.type='number';n.min=0;n.className='n';n.value=v??'';return n});
-    return row(m.a+' × '+m.b,x,y,btn('✔',async()=>{if(x.value===''||y.value==='')return;const c=matches.map(o=>({...o}));c[i].ga=+x.value;c[i].gb=+y.value;await setDoc(doc(db,'pitch_cup','now'),{matches:c})}));
-  }));
-  const t={};matches.forEach(m=>{for(const [n,f,g] of [[m.a,m.ga,m.gb],[m.b,m.gb,m.ga]]){const r=t[n]??={n,p:0,d:0,pts:0};if(f==null)continue;r.p++;r.d+=f-g;r.pts+=f>g?3:f===g?1:0}});
-  const line=(c,tag)=>{const tr=el('tr');tr.append(...c.map(v=>el(tag,v)));return tr};
-  $('table').replaceChildren(...matches.length?[line(['الفريق','لعب','فرق','نقاط'],'th'),...Object.values(t).sort((a,b)=>b.pts-a.pts||b.d-a.d).map(r=>line([r.n,r.p,r.d,r.pts],'td'))]:[]);
-}
-$('addT').onclick=async()=>{const n=$('team').value.trim();if(!n)return;if(teams.some(t=>t.name===n))return $('msg').textContent='الاسم متسجل';try{await addDoc(collection(db,'pitch_teams'),{name:n,uid:me});$('team').value=''}catch(e){fail(e)}};
-$('draw').onclick=()=>{
-  if(teams.length<2)return $('msg').textContent='محتاج فريقين على الأقل';
-  const b=$('draw');if(matches.length&&!b.dataset.sure){b.dataset.sure=1;b.textContent='هيمسح النتايج، دوس تاني للتأكيد';return}
-  delete b.dataset.sure;b.textContent='🎲 اعمل القرعة (جدول جديد)';
-  const n=teams.map(t=>t.name);for(let i=n.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[n[i],n[j]]=[n[j],n[i]]}
-  setDoc(doc(db,'pitch_cup','now'),{matches:n.flatMap((a,i)=>n.slice(i+1).map(c=>({a,b:c})))}).catch(fail);
+*{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:linear-gradient(180deg,rgba(6,16,12,.72) 0%,rgba(6,16,12,.90) 65%,#06100c 100%),url('./1798510890189.png') center/cover fixed no-repeat,radial-gradient(circle at top,#10311d 0%,#06100c 58%);color:var(--txt);min-height:100vh;padding-bottom:90px}
+header{position:sticky;top:0;z-index:20;background:rgba(6,16,12,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:900;font-size:1.15rem;letter-spacing:-.2px}
+.brand .dot{width:10px;height:10px;border-radius:50%;background:var(--neon);box-shadow:0 0 12px var(--neon)}
+.badge{font-size:.72rem;padding:4px 9px;border-radius:999px;background:rgba(98,245,58,.15);color:var(--neon);font-weight:800;border:1px solid rgba(98,245,58,.3)}
+.wrap{max-width:540px;margin:0 auto;padding:12px}
+.card{background:linear-gradient(180deg,var(--card) 0%,var(--bg2) 100%);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:12px;box-shadow:0 10px 28px rgba(0,0,0,.3)}
+.card h3{margin:0 0 10px;font-size:1rem;color:#c9ffd0;display:flex;align-items:center;gap:6px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+input,select{width:100%;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:#07130e;color:var(--txt);font-size:.92rem;outline:none}
+input:focus,select:focus{border-color:var(--neon)}
+button{cursor:pointer;border:0;border-radius:12px;padding:11px 14px;font-weight:900;font-size:.92rem;background:linear-gradient(180deg,#7dff58,#3be022);color:#041a08;box-shadow:0 6px 18px rgba(98,245,58,.24)}
+button.sec{background:var(--card2);color:var(--txt);border:1px solid var(--line);box-shadow:none}
+button.warn{background:var(--warn);color:#1f1300;box-shadow:none}
+button.red{background:var(--red);color:#fff;box-shadow:none}
+button.sm{padding:7px 10px;font-size:.8rem;border-radius:9px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px}
+.chip{white-space:nowrap;padding:7px 12px;border-radius:999px;background:var(--card2);border:1px solid var(--line);color:var(--mut);font-size:.82rem;font-weight:800;cursor:pointer}
+.chip.active{background:rgba(98,245,58,.18);border-color:var(--neon);color:var(--neon)}
+.pitch-card{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--bg2);margin-bottom:10px;cursor:pointer;transition:.15s}
+.pitch-card.sel{border-color:var(--neon);box-shadow:0 0 0 2px rgba(98,245,58,.22)}
+.pitch-card img{width:100%;height:132px;object-fit:cover;display:block;background:#07130e}
+.pitch-body{padding:10px 12px}
+.tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.tag{font-size:.72rem;padding:3px 7px;border-radius:999px;background:rgba(255,255,255,.07);color:#d7f5dc}
+/* رسم الملعب العلوي زي التصميم */
+.field{position:relative;height:126px;border-radius:14px;background:repeating-linear-gradient(90deg,#1a7a32 0,#1a7a32 24px,#16692b 24px,#16692b 48px);border:2px solid rgba(255,255,255,.7);margin:8px 0 12px;overflow:hidden}
+.field::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:2px;background:rgba(255,255,255,.7);transform:translateX(-50%)}
+.field::after{content:"";position:absolute;top:50%;left:50%;width:46px;height:46px;border:2px solid rgba(255,255,255,.7);border-radius:50%;transform:translate(-50%,-50%)}
+.goal{position:absolute;top:28%;bottom:28%;width:16px;border:2px solid rgba(255,255,255,.75)}
+.goal.l{left:-2px;border-left:0}.goal.r{right:-2px;border-right:0}
+/* شبكة المواعيد على طريقة فوكس سينما */
+.seats{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:10px 0}
+.seat{padding:9px 4px;border-radius:10px;text-align:center;font-weight:800;font-size:.82rem;border:1px solid var(--line);background:var(--card2);color:var(--txt);cursor:pointer}
+.seat small{display:block;font-size:.68rem;font-weight:600;color:var(--mut);margin-top:2px}
+.seat.free{border-color:rgba(98,245,58,.45);background:rgba(34,197,94,.14);color:#caffd2}
+.seat.picked{background:var(--neon);color:#041a08;border-color:var(--neon);box-shadow:0 0 14px rgba(98,245,58,.45)}
+.seat.picked small{color:#0b3b13}
+.seat.pend{background:rgba(245,158,11,.18);border-color:var(--warn);color:#fde68a}
+.seat.busy{background:rgba(255,255,255,.05);color:#5e7264;border-color:rgba(255,255,255,.06);cursor:not-allowed;text-decoration:line-through}
+.legend{display:flex;gap:10px;justify-content:center;font-size:.75rem;color:var(--mut);margin-bottom:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-left:4px;vertical-align:middle}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:30;background:rgba(8,20,15,.96);backdrop-filter:blur(10px);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(6,1fr);padding:6px 4px 10px;align-items:end}
+nav.tabs button{background:transparent;color:var(--mut);padding:5px 2px;font-size:.68rem;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:2px;box-shadow:none}
+nav.tabs button.active{color:var(--neon)}
+nav.tabs button.center{transform:translateY(-10px);background:var(--neon);color:#041a08;width:54px;height:54px;border-radius:50%;justify-content:center;margin:0 auto;box-shadow:0 8px 22px rgba(98,245,58,.42);font-size:1.3rem}
+.item-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px;border-radius:12px;background:var(--card2);border:1px solid var(--line);margin-bottom:8px;flex-wrap:wrap}
+.hide{display:none!important}
+.toast{position:fixed;top:64px;left:50%;transform:translateX(-50%);background:var(--neon);color:#041a08;font-weight:900;padding:10px 18px;border-radius:12px;z-index:99;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+
+.mic-stage{text-align:center;padding:12px 6px}
+.mic-seat{display:inline-flex;flex-direction:column;align-items:center;gap:4px;padding:10px 8px;border-radius:16px;background:var(--card2);border:1px solid var(--line);min-width:96px;position:relative}
+.mic-seat.owner{border:2px solid var(--neon);background:rgba(98,245,58,.12);min-width:140px;margin:0 auto 12px}
+.mic-seat.speaking{box-shadow:0 0 0 3px rgba(98,245,58,.55);border-color:var(--neon)}
+.mic-av{width:46px;height:46px;border-radius:50%;background:#0b2316;display:flex;align-items:center;justify-content:center;font-size:1.35rem;border:2px solid var(--line)}
+.mic-seat.owner .mic-av{width:56px;height:56px;border-color:var(--neon);font-size:1.6rem}
+.mic-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.mic-btn{padding:4px 8px;font-size:.7rem;border-radius:999px;font-weight:800;border:0;cursor:pointer}
+.mic-btn.on{background:var(--neon);color:#041a08}
+.mic-btn.off{background:#374151;color:#e5e7eb}
+.consult-chat{max-height:170px;overflow-y:auto;background:#07130e;border:1px solid var(--line);border-radius:12px;padding:8px;margin:8px 0}
+.consult-msg{padding:6px 9px;border-radius:9px;background:var(--card2);margin-bottom:5px;font-size:.84rem}
+
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+window.SAKORA_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyD3Q92jsniYOhtNKKmKcH8IDOgHNusYoGs",
+  authDomain: "sakora-848f3.firebaseapp.com",
+  projectId: "sakora-848f3",
+  storageBucket: "sakora-848f3.firebasestorage.app",
+  messagingSenderId: "522323175915",
+  appId: "1:522323175915:web:3d406be2fc3b9b9ce511ae",
+  measurementId: "G-MPQ64TN96C"
 };
-$('sp').onclick=()=>setDoc(doc(db,'pitch_cup','cfg'),{day:+$('pd').value||0,night:+$('pn').value||0}).catch(fail);
-onAuthStateChanged(getAuth(app),async u=>{
-  if(!u)return $('msg').textContent='سجّل دخولك في التطبيق الأول';
-  try{
-    const p=(await getDoc(doc(db,'users',u.uid))).data()||{};me=u.uid;who=p.name||u.email;admin=p.role==='admin';
-    $('adm').hidden=$('cust').hidden=$('draw').hidden=!admin;$('msg').textContent='';
-    watch();
-    onSnapshot(collection(db,'pitch_teams'),s=>{teams=s.docs.map(d=>({...d.data(),id:d.id}));drawCup()},fail);
-    onSnapshot(doc(db,'pitch_cup','now'),s=>{matches=s.data()?.matches||[];drawCup()},fail);
-    onSnapshot(doc(db,'pitch_cup','cfg'),s=>{cfg=s.data()||cfg;$('pd').value=cfg.day;$('pn').value=cfg.night;drawSlots()},fail);
-  }catch(e){fail(e)}
+try {
+  if (window.firebase && !firebase.apps.length) {
+    firebase.initializeApp(window.SAKORA_FIREBASE_CONFIG);
+    window.sakoraCloudDb = firebase.firestore();
+  }
+} catch (e) {
+  console.warn("Firebase init skipped:", e);
+}
+</script>
+<script src="./access.js" defer></script>
+</head>
+<body>
+
+<header>
+  <div class="brand"><span class="dot"></span> ساكورا <span class="badge" id="roleBadge">لاعب</span></div>
+  <div class="row" style="gap:6px">
+    <button class="sm sec" id="btnShareApp" title="شارك التطبيق">📲 مشاركة</button>
+    <button class="sm sec hide" id="btnOpenSettings" onclick="document.getElementById('settingsModal').style.display='flex'" title="الإعدادات والصيانة">⚙️</button>
+    <button class="sm sec" id="btnSwitch">خروج</button>
+  </div>
+</header>
+
+<!-- شاشة الدخول السريعة -->
+<div id="authView" class="wrap">
+  <div class="card" style="text-align:center;margin-top:18px">
+    <div style="font-size:2.4rem">⚽</div>
+    <h2 style="margin:6px 0 4px;font-size:1.6rem">ساكورا</h2>
+    <p style="color:var(--mut);margin:0 0 14px;font-size:.9rem">احجز ملعبك في ثواني — نفس سهولة حجز قاعة السينما</p>
+    <div class="grid2" style="margin-bottom:10px">
+      <button type="button" id="rPlayer">🏃 لاعب</button>
+      <button type="button" id="rPitch" class="sec">🏟️ صاحب ملعب</button>
+    </div>
+    <button type="button" id="rOwner" class="sec" style="width:100%;margin-bottom:12px">👑 الأونر (صاحب المنصة — دخول كل الغرف)</button>
+
+    <div id="pitchPickWrap" class="hide" style="margin-bottom:10px;text-align:right">
+      <label style="font-size:.8rem;color:var(--mut)">اختار غرفتك (ملعبك فقط):</label>
+      <select id="loginPitchSel" style="margin-bottom:6px"></select>
+      <input id="loginRoomCode" type="password" placeholder="اكتب كود الغرفة السري">
+    </div>
+    <div style="display:grid;gap:8px;text-align:right">
+      <input id="inName" placeholder="الاسم">
+      <input id="inPhone" type="tel" placeholder="رقم الموبايل (عليه واتساب)">
+      <input id="inPass" type="password" placeholder="كلمة المرور / الكود السري (إجباري)">
+      <button type="button" id="btnEnter" style="padding:13px;font-size:1rem">دخول آمن الآن</button>
+      <button type="button" id="btnForgotPass" class="sec sm" style="width:100%">🔑 نسيت الباسورد؟ (إرسال على واتساب)</button>
+    </div>
+  </div>
+</div>
+
+<main id="appView" class="wrap hide">
+  <!-- 1) الرئيسية: المناطق والملاعب زي فوكس سينما -->
+  <section id="vHome">
+    <div class="card">
+      <h3>📍 اختار منطقتك (الملاعب المتاحة)</h3>
+      <div class="chips" id="areaChips"></div>
+      <div class="chips" id="amenChips"></div>
+      <div id="homePitches"></div>
+    </div>
+  </section>
+
+  <!-- 2) شاشة الحجز المرئية زي التليفون -->
+  <section id="vBook" class="hide">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:4px">
+        <h3 style="margin:0" id="bPitchName">الملعب</h3>
+        <a id="bMapLink" target="_blank" style="color:var(--neon);font-size:.8rem;text-decoration:none;font-weight:700">📍 الخريطة</a>
+      </div>
+      <div class="field"><div class="goal l"></div><div class="goal r"></div></div>
+      <div class="grid2" style="margin-bottom:8px">
+        <input id="bDate" type="date">
+        <select id="bPay">
+          <option value="فودافون كاش">📱 فودافون كاش</option>
+          <option value="إنستاباي">💳 إنستاباي</option>
+          <option value="كاش بالملعب">💵 كاش بالملعب</option>
+        </select>
+      </div>
+      <input id="bRef" placeholder="رقم عملية التحويل (اختياري)" style="margin-bottom:10px">
+      <div class="legend">
+        <span><i style="background:rgba(34,197,94,.4)"></i>متاح</span>
+        <span><i style="background:var(--neon)"></i>اختيارك</span>
+        <span><i style="background:var(--warn)"></i>منتظر</span>
+        <span><i style="background:#3a4a40"></i>محجوز</span>
+      </div>
+      <div class="seats" id="seatGrid"></div>
+      <button id="btnConfirmBook" style="width:100%;padding:14px;font-size:1.02rem;margin-top:6px">احجز الآن</button>
+    </div>
+  </section>
+
+  <!-- 3) حجوزاتي -->
+  <section id="vMy" class="hide">
+    <div class="card">
+      <h3>📅 حجوزاتي</h3>
+      <div id="myBooks"></div>
+    </div>
+  </section>
+
+  <!-- 4) غرفة الملعب المعزولة (لصاحب الملعب أو الأونر فقط) -->
+  <section id="vRoom" class="hide">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <h3 style="margin:0" id="roomTitle">🔒 غرفة الملعب</h3>
+        <select id="ownerRoomSel" class="hide" style="width:auto;padding:6px 10px;font-size:.82rem"></select>
+      </div>
+      <div id="roomStats" class="grid2" style="margin-bottom:10px"></div>
+      <div id="roomBookings"></div>
+      <div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px"><h3 style="margin:0 0 8px">🧾 سجل التأكيدات والإلغاءات (مين عمل المعاملة)</h3><div id="roomAudit"></div></div>
+    </div>
+  </section>
+
+  <!-- 5) لوحة الأونر لإضافة ملاعب وشركاء جدد -->
+  <section id="vAdmin" class="hide">
+    <div class="card">
+      <h3>👑 إدارة ملاعب وشركاء ساكورا</h3>
+      <div style="display:grid;gap:8px">
+        <input id="npName" placeholder="اسم الملعب الجديد (مثال: ملعب النجوم)">
+        <select id="npArea">
+          <option value="الحي السادس">الحي السادس</option>
+          <option value="الحي الأول">الحي الأول</option>
+          <option value="الحي المتميز">الحي المتميز</option>
+          <option value="الشيخ زايد">الشيخ زايد</option>
+        </select>
+        <div class="grid2">
+          <input id="npDay" type="number" placeholder="سعر الصبح" value="150">
+          <input id="npNight" type="number" placeholder="سعر بالليل" value="250">
+        </div>
+        <input id="npMap" placeholder="رابط الخريطة (اختياري)">
+        <input id="npOwnerName" placeholder="اسم مالك الملعب">
+        <div class="grid2">
+          <input id="npOwnerPhone" type="tel" placeholder="رقم مالك الملعب">
+          <input id="npRoomCode" placeholder="كود الغرفة السري (مثال: 1122)">
+        </div>
+        <button id="btnAddPitch">➕ إنشاء غرفة ملعب جديدة</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>🔑 تغيير باسورد الأونر الرئيسي</h3>
+      <div class="row">
+        <input id="inNewOwnerPass" type="text" placeholder="اكتب الباسورد الجديد للأونر" style="flex:1">
+        <button class="sm" id="btnSaveOwnerPass" type="button">حفظ</button>
+      </div>
+      <div style="font-size:.76rem;color:var(--mut);margin-top:6px">الباسورد المبدئي لأول مرة هو: <b>202699</b> — غيّره هنا لأي رقم سري يعجبك.</div>
+    </div>
+
+    <div class="card">
+      <h3>🔄 تجديد باسورد لاعب برقم التليفون</h3>
+      <div style="display:grid;gap:8px">
+        <input id="resetPhone" type="tel" placeholder="رقم موبايل اللاعب (مثال: 010xxxxxxxx)">
+        <input id="resetNewPass" type="text" placeholder="الباسورد الجديد للاعب">
+        <div class="grid2">
+          <button id="btnResetPlayerPass" type="button">حفظ الباسورد الجديد</button>
+          <button id="btnSendNewPassWa" type="button" class="sec" style="background:#128c7e;color:#fff;border:0">💬 إرسال على واتساب</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6) روم استشارات (على شكل يلا لودو: الأونر فوق + مايك لكل ملعب وموظفه) -->
+  <section id="vConsult" class="hide">
+    <div class="card">
+      <h3>🎙 روم استشارات ملاك الملاعب</h3>
+      <div class="mic-stage">
+        <div id="ownerSeat"></div>
+        <div style="font-size:.78rem;color:var(--mut);margin-bottom:8px">مايكات أصحاب الملاعب وموظفيهم (بتتضاف تلقائي مع كل ملعب جديد):</div>
+        <div id="pitchSeats"></div>
+      </div>
+      <div class="consult-chat" id="consultChat"></div>
+      <div class="row">
+        <input id="consultIn" placeholder="اكتب رسالة في الروم (متاح للاعيبة كدردشة فقط)..." style="flex:1">
+        <button class="sm" id="btnConsultSend">إرسال</button>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<nav class="tabs hide" id="navBar">
+  <button data-v="vHome" class="active"><span>🏠</span><span>الملاعب</span></button>
+  <button data-v="vMy"><span>📅</span><span>حجوزاتي</span></button>
+  <button data-v="vBook" class="center">⏱</button>
+  <button data-v="vRoom"><span>🔒</span><span>الغرفة</span></button>
+  <button data-v="vConsult"><span>🎙</span><span>استشارات</span></button>
+  <button data-v="vAdmin" id="navAdmin"><span>👑</span><span>الأونر</span></button>
+</nav>
+
+<div id="settingsModal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.82);align-items:center;justify-content:center;padding:14px">
+  <div class="card" style="width:100%;max-width:420px;margin:0">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <h3 style="margin:0">⚙️ الإعدادات والدعم الفني</h3>
+      <button class="sm sec" id="btnCloseSettings" onclick="document.getElementById('settingsModal').style.display='none'">✕</button>
+    </div>
+
+    <div style="display:grid;gap:8px">
+      <button id="btnCopyAppLink" type="button">📲 نسخ / مشاركة رابط التطبيق لزملائك</button>
+      <a id="waSupportLink" target="_blank" style="text-decoration:none">
+        <button type="button" class="sec" style="width:100%;background:#128c7e;color:#fff;border:0">💬 واتساب الصيانة والدعم (01069969955)</button>
+      </a>
+
+      <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px">
+        <strong style="font-size:.88rem;color:#c9ffd0">🛠️ الصيانة الذاتية (إصلاح تلقائي للتطبيق)</strong>
+        <p style="font-size:.78rem;color:var(--mut);margin:4px 0 8px">لو حصل أي تهنيج أو الشاشة ما بتتحدثش، دوس الزر ده هيصلّح الكاش ويجدّد التطبيق تلقائيًا.</p>
+        <button id="btnSelfRepair" type="button" class="warn" style="width:100%">🔧 إصلاح وتحديث التطبيق تلقائيًا</button>
+        <div id="repairLog" style="display:none;margin-top:8px;padding:8px 10px;border-radius:10px;background:#07130d;border:1px solid var(--line);font-size:.78rem;line-height:1.8;color:#c9ffd0;text-align:right"></div>
+      </div>
+
+      <div id="ownerWaEdit" class="hide" style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px">
+        <label style="font-size:.8rem;color:var(--mut)">تعديل رقم واتساب الدعم (للأونر فقط):</label>
+        <div class="row" style="margin-top:6px">
+          <input id="inSupportWa" placeholder="201069969955" style="flex:1">
+          <button class="sm" id="btnSaveWa" type="button">حفظ</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="installGate" style="display:none;position:fixed;inset:0;z-index:10000;background:linear-gradient(180deg,#0b1d14 0%,#06100c 100%);align-items:center;justify-content:center;padding:18px;text-align:center">
+  <div class="card" style="max-width:380px;width:100%;border-color:var(--neon)">
+    <div style="font-size:2.8rem;margin-bottom:6px">⚽</div>
+    <h2 style="margin:0 0 8px">ثبّت تطبيق «ساكورا» الأول</h2>
+    <p style="color:var(--mut);font-size:.9rem;line-height:1.7;margin:0 0 14px">عشان يشتغل معاك بسرعة وتوصلك إشعارات حجوزاتك فورًا، لازم تثبّت التطبيق على موبايلك (مساحته أقل من 1 ميجا).</p>
+    <button id="btnInstallNow" type="button" style="width:100%;padding:14px;font-size:1rem;margin-bottom:8px">📲 تثبيت التطبيق الآن</button>
+    <p id="installHint" style="font-size:.78rem;color:#c9ffd0;margin:6px 0 10px">لو الزر ما فتحش التثبيت: دوس التلات نقط في كروم فوق ← <b>إضافة إلى الشاشة الرئيسية</b>.</p>
+    <button id="btnSkipInstall" type="button" class="sec sm" style="width:100%">متابعة من المتصفح</button>
+  </div>
+</div>
+
+
+<div id="updateBanner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:10001;background:#62f53a;color:#041a08;padding:10px 14px;font-weight:900;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.45)">
+  🔄 يوجد تحديث جديد للتطبيق — <button id="btnDoUpdate" type="button" style="background:#041a08;color:#62f53a;padding:5px 12px;border-radius:8px;margin-right:6px;box-shadow:none">تحديث الآن</button>
+</div>
+
+<script>
+const KEY='sakora_db_v1';
+const AREAS=['الكل','الحي السادس','الحي الأول','الحي المتميز','الشيخ زايد'];
+const AMENS=['الكل','كافيه','إضاءة ليلية','باركينج','شاور'];
+const initDB=()=>({
+  pitches:[
+    {id:'abtal',name:'ملعب الأبطال 5x5',area:'الحي السادس',rating:4.9,day:150,night:250,amens:['كافيه','إضاءة ليلية','باركينج'],map:'https://maps.google.com/?q=6th+of+October+City',img:'https://images.unsplash.com/photo-1529900748604-07564a03e7a6?w=800&q=70'},
+    {id:'hareefa',name:'ملعب الحريفة 7x7',area:'الحي السادس',rating:4.7,day:200,night:320,amens:['كافيه','شاور','إضاءة ليلية'],map:'https://maps.google.com/?q=6th+of+October+City',img:'https://images.unsplash.com/photo-1575361204480-aadea25e6e68?w=800&q=70'},
+    {id:'zayed',name:'أرينا زايد 5x5',area:'الشيخ زايد',rating:4.8,day:220,night:350,amens:['كافيه','باركينج','شاور','إضاءة ليلية'],map:'https://maps.google.com/?q=Sheikh+Zayed+City',img:'https://images.unsplash.com/photo-1518091043644-c1d4457512c6?w=800&q=70'}
+  ],
+  bookings:[]
 });
-</script></body></html>
+let DB=JSON.parse(localStorage.getItem(KEY)||'null')||initDB();
+const save=()=>localStorage.setItem(KEY,JSON.stringify(DB));
+let user=JSON.parse(localStorage.getItem('sakora_user')||'null');
+let rolePick='player',selArea='الكل',selAmen='الكل',selPitch=DB.pitches[0].id,pickedHour=null,ownerViewPitch=DB.pitches[0].id;
+const $=id=>document.getElementById(id);
+const toast=m=>{const d=document.createElement('div');d.className='toast';d.textContent=m;document.body.append(d);setTimeout(()=>d.remove(),2200)};
+const HOURS=[10,11,12,13,14,15,16,17,18,19,20,21,22,23];
+const hLbl=h=>h<12?h+':00 ص':(h===12?'12:00 م':(h-12)+':00 م');
+
+function fillLoginPitches(){
+  const s=$('loginPitchSel');s.innerHTML='';
+  DB.pitches.forEach(p=>s.append(new Option(p.name+' ('+p.area+')',p.id)));
+}
+$('rPlayer').onclick=()=>{rolePick='player';$('rPlayer').className='';$('rPitch').className='sec';$('rOwner').className='sec';$('pitchPickWrap').classList.add('hide')};
+$('rPitch').onclick=()=>{rolePick='pitch_owner';$('rPitch').className='';$('rPlayer').className='sec';$('rOwner').className='sec';$('pitchPickWrap').classList.remove('hide');fillLoginPitches()};
+$('rOwner').onclick=()=>{rolePick='platform_owner';$('rOwner').className='';$('rPlayer').className='sec';$('rPitch').className='sec';$('pitchPickWrap').classList.add('hide')};
+const getOwnerPass=()=>localStorage.getItem('sakora_owner_pass')||'202699';
+const getPlayers=()=>JSON.parse(localStorage.getItem('sakora_players')||'{}');
+const savePlayers=p=>localStorage.setItem('sakora_players',JSON.stringify(p));
+
+const saveOwnerPass=pw=>localStorage.setItem('sakora_owner_pass',pw);
+setTimeout(()=>{
+  const bo=$('btnSaveOwnerPass');
+  if(bo)bo.onclick=()=>{
+    const v=($('inNewOwnerPass').value||'').trim();
+    if(v.length<4)return toast('اكتب باسورد 4 أرقام أو حروف على الأقل');
+    saveOwnerPass(v);$('inNewOwnerPass').value='';
+    toast('✅ تم تغيير باسورد الأونر بنجاح!');
+  };
+  const br=$('btnResetPlayerPass');
+  if(br)br.onclick=()=>{
+    const ph=($('resetPhone').value||'').trim(),pw=($('resetNewPass').value||'').trim();
+    if(!ph||pw.length<4)return toast('اكتب رقم الموبايل وباسورد 4 أرقام على الأقل');
+    const players=getPlayers();
+    players[ph]={name:players[ph]?.name||'لاعب',phone:ph,pass:pw};
+    savePlayers(players);
+    toast('✅ تم تجديد باسورد الرقم '+ph+' بنجاح!');
+  };
+  const bw=$('btnSendNewPassWa');
+  if(bw)bw.onclick=()=>{
+    let ph=($('resetPhone').value||'').trim().replace(/[^0-9]/g,'');
+    const pw=($('resetNewPass').value||'').trim();
+    if(!ph||!pw)return toast('اكتب رقم الموبايل والباسورد الجديد الأول');
+    if(ph.startsWith('01'))ph='2'+ph;
+    const msg=encodeURIComponent('أهلاً بيك في تطبيق «ساكورا» ⚽\nتم تجديد الباسورد الخاص بك:\nرقم الدخول: '+$('resetPhone').value.trim()+'\nالباسورد الجديد: '+pw+'\nالرابط: '+location.href);
+    window.open('https://wa.me/'+ph+'?text='+msg,'_blank');
+  };
+},200);
+
+
+$('btnEnter').onclick=()=>{
+  const n=$('inName').value.trim(),ph=$('inPhone').value.trim(),pw=($('inPass').value||'').trim();
+  if(!n||!ph||!pw)return toast('❌ اكتب الاسم ورقم الموبايل والباسورد (كلهم إجباري)');
+
+  if(rolePick==='platform_owner'){
+    if(pw!==getOwnerPass()){
+      return toast('🚫 باسورد الأونر غلط! ممنوع الدخول.');
+    }
+  }else if(rolePick==='pitch_owner'){
+    const pid=$('loginPitchSel').value;
+    const pp=DB.pitches.find(x=>x.id===pid);
+    const code=($('loginRoomCode').value||pw).trim();
+    const expected=(pp&&pp.roomCode)?String(pp.roomCode):'';
+    if(!expected||code!==expected){
+      return toast('🚫 كود الغرفة غلط! ارجع للأونر لاستلام الكود الصحيح.');
+    }
+  }else{
+    const players=getPlayers();
+    if(players[ph]){
+      if(players[ph].pass!==pw){
+        return toast('🚫 الباسورد غلط لهذا الرقم!');
+      }
+    }else{
+      if(pw.length<4)return toast('اختار باسورد 4 أرقام أو حروف على الأقل');
+      players[ph]={name:n,phone:ph,pass:pw};
+      savePlayers(players);
+    }
+  }
+  user={name:n,phone:ph,role:rolePick,pitchId:rolePick==='pitch_owner'?$('loginPitchSel').value:null};
+  localStorage.setItem('sakora_user',JSON.stringify(user));
+  $('inPass').value='';
+  
+let deferredPrompt=null;
+const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+window.addEventListener('beforeinstallprompt',e=>{
+  e.preventDefault();deferredPrompt=e;
+  if(!isStandalone())$('installGate').style.display='flex';
+});
+setTimeout(()=>{
+  if(!isStandalone()&&!sessionStorage.getItem('sakora_skip_inst')){
+    $('installGate').style.display='flex';
+  }
+  const bi=$('btnInstallNow'),bs=$('btnSkipInstall');
+  if(bi)bi.onclick=async()=>{
+    if(deferredPrompt){
+      deferredPrompt.prompt();
+      try{await deferredPrompt.userChoice}catch(_){}
+      deferredPrompt=null;
+      $('installGate').style.display='none';
+    }else{
+      toast('دوس التلات نقط فوق ← إضافة إلى الشاشة الرئيسية');
+    }
+  };
+  if(bs)bs.onclick=()=>{
+    sessionStorage.setItem('sakora_skip_inst','1');
+    $('installGate').style.display='none';
+  };
+},400);
+
+
+const APP_VERSION='11';
+async function checkAppUpdate(){
+  try{
+    const r=await fetch('./version.txt?t='+Date.now(),{cache:'no-store'});
+    if(!r.ok)return;
+    const latest=(await r.text()).trim();
+    if(latest&&latest!==APP_VERSION){
+      const ub=$('updateBanner');if(ub)ub.style.display='block';
+    }
+  }catch(_){}
+}
+setTimeout(()=>{
+  checkAppUpdate();
+  const bu=$('btnDoUpdate');
+  if(bu)bu.onclick=async()=>{
+    try{
+      if('caches' in window){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}
+      if('serviceWorker' in navigator){const rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(r=>r.unregister()))}
+    }catch(_){}
+    location.href=location.pathname+'?v='+Date.now();
+  };
+},600);
+
+start();
+};
+$('btnForgotPass').onclick=()=>{
+  const ph=$('inPhone').value.trim();
+  if(!ph)return toast('اكتب رقم موبايلك الأول');
+  const wa=getSupportWa().replace(/[^0-9]/g,'');
+  const txt=encodeURIComponent('مرحباً دعم ساكورا، نسيت الباسورد بتاعي. رقمي: '+ph+' — الاسم: '+($('inName').value||'غير مكتوب'));
+  window.open('https://wa.me/'+wa+'?text='+txt,'_blank');
+};
+$('btnSwitch').onclick=()=>{localStorage.removeItem('sakora_user');user=null;start()};
+
+function go(v){
+  document.querySelectorAll('main section').forEach(s=>s.classList.add('hide'));
+  $(v).classList.remove('hide');
+  document.querySelectorAll('nav.tabs button[data-v]').forEach(b=>b.classList.toggle('active',b.dataset.v===v));
+  if(v==='vHome')renderHome();
+  if(v==='vBook')renderBook();
+  if(v==='vMy')renderMy();
+  if(v==='vRoom')renderRoom();
+  if(v==='vConsult')renderConsult();
+}
+document.querySelectorAll('nav.tabs button[data-v]').forEach(b=>b.onclick=()=>go(b.dataset.v));
+
+function renderHome(){
+  $('areaChips').innerHTML=AREAS.map(a=>`<div class="chip ${a===selArea?'active':''}" onclick="setArea('${a}')">${a}</div>`).join('');
+  $('amenChips').innerHTML=AMENS.map(a=>`<div class="chip ${a===selAmen?'active':''}" onclick="setAmen('${a}')">${a}</div>`).join('');
+  const list=DB.pitches.filter(p=>(selArea==='الكل'||p.area===selArea)&&(selAmen==='الكل'||p.amens.includes(selAmen)));
+  const w=$('homePitches');w.innerHTML='';
+  if(!list.length){w.innerHTML='<p style="color:var(--mut)">مفيش ملاعب بالفلتر ده حاليًا.</p>';return}
+  list.forEach(p=>{
+    const d=document.createElement('div');d.className='pitch-card '+(p.id===selPitch?'sel':'');
+    d.onclick=()=>{selPitch=p.id;pickedHour=null;go('vBook')};
+    d.innerHTML=`<img src="${p.img}" alt="">
+      <div class="pitch-body">
+        <div class="row" style="justify-content:space-between"><b>${p.name}</b><span class="badge">⭐ ${p.rating}</span></div>
+        <div style="font-size:.82rem;color:var(--mut);margin-top:2px">📍 ${p.area} • الصبح ${p.day} ج / بالليل ${p.night} ج</div>
+        <div class="tags">${p.amens.map(t=>`<span class="tag">${t}</span>`).join('')}</div>
+      </div>`;
+    w.append(d);
+  });
+
+}
+window.setArea=a=>{selArea=a;renderHome()};
+window.setAmen=a=>{selAmen=a;renderHome()};
+
+function renderBook(){
+  const p=DB.pitches.find(x=>x.id===selPitch)||DB.pitches[0];
+  $('bPitchName').textContent=p.name+' ('+p.area+')';
+  $('bMapLink').href=p.map;
+  const date=$('bDate').value;
+  const g=$('seatGrid');g.innerHTML='';
+  HOURS.forEach(h=>{
+    const price=h>=17?p.night:p.day;
+    const b=DB.bookings.find(x=>x.pitchId===p.id&&x.date===date&&x.hour===h);
+    const d=document.createElement('div');
+    if(b){
+      d.className='seat '+(b.status==='ok'?'busy':'pend');
+      d.innerHTML=`${hLbl(h)}<small>${b.status==='ok'?'محجوز':'منتظر'}</small>`;
+    }else{
+      d.className='seat free '+(pickedHour===h?'picked':'');
+      d.innerHTML=`${hLbl(h)}<small>${price} ج</small>`;
+      d.onclick=()=>{pickedHour=h;renderBook()};
+    }
+    g.append(d);
+  });
+}
+$('bDate').onchange=()=>{pickedHour=null;renderBook()};
+$('btnConfirmBook').onclick=()=>{
+  if(pickedHour===null)return toast('اختار ميعاد فاضي بالأخضر الأول');
+  const p=DB.pitches.find(x=>x.id===selPitch)||DB.pitches[0];
+  const price=pickedHour>=17?p.night:p.day;
+  DB.bookings.unshift({
+    id:'b'+Date.now(),pitchId:p.id,pitchName:p.name,
+    date:$('bDate').value,hour:pickedHour,price,
+    pay:$('bPay').value,ref:$('bRef').value.trim(),
+    player:user.name,phone:user.phone,status:'new'
+  });
+  save();pickedHour=null;$('bRef').value='';renderBook();toast('تم إرسال الحجز لغرفة «'+p.name+'» ⏳');
+};
+
+function renderMy(){
+  const list=DB.bookings.filter(b=>b.phone===user.phone);
+  const w=$('myBooks');w.innerHTML='';
+  if(!list.length){w.innerHTML='<p style="color:var(--mut)">لسه ما حجزتش أي ملعب.</p>';return}
+  list.forEach(b=>{
+    w.innerHTML+=`<div class="item-row">
+      <div><b>${b.pitchName}</b><div style="font-size:.82rem;color:var(--mut)">${b.date} • ${hLbl(b.hour)} • ${b.price} ج (${b.pay})</div></div>
+      <span class="badge" style="color:${b.status==='ok'?'#86efac':'#fde68a'}">${b.status==='ok'?'مؤكد ✓':'⏳ منتظر'}</span>
+    </div>`;
+  });
+}
+
+function renderRoom(){
+  const isOwner=user.role==='platform_owner';
+  const isPitch=user.role==='pitch_owner';
+  const w=$('roomBookings'),st=$('roomStats');
+  if(!isOwner&&!isPitch){
+    $('roomTitle').textContent='🔒 غرفة خاصة بأصحاب الملاعب والأونر';
+    $('ownerRoomSel').classList.add('hide');st.innerHTML='';
+    w.innerHTML='<p style="color:var(--mut)">الغرفة دي مقفولة للاعيبة — بتفتح لصاحب كل ملعب (ملعبه بس) وللأونر (كل الملاعب).</p>';
+    return;
+  }
+  const activeId=isOwner?ownerViewPitch:user.pitchId;
+  const p=DB.pitches.find(x=>x.id===activeId)||DB.pitches[0];
+  $('roomTitle').textContent=(isOwner?'👑 ':'🔒 ')+'غرفة '+p.name;
+  const sel=$('ownerRoomSel');
+  if(isOwner){
+    sel.classList.remove('hide');sel.innerHTML='';
+    DB.pitches.forEach(x=>sel.append(new Option(x.name,x.id)));
+    sel.value=p.id;sel.onchange=()=>{ownerViewPitch=sel.value;renderRoom()};
+  }else sel.classList.add('hide');
+
+  const list=DB.bookings.filter(b=>b.pitchId===p.id);
+  const okCount=list.filter(b=>b.status==='ok').length;
+  const sum=list.filter(b=>b.status==='ok').reduce((a,b)=>a+b.price,0);
+  st.innerHTML=`<div class="item-row" style="margin:0"><div>حجوزات مؤكدة</div><b>${okCount}</b></div>
+    <div class="item-row" style="margin:0"><div>إجمالي الدخل</div><b>${sum} ج</b></div>`;
+  w.innerHTML='';
+  if(!list.length){w.innerHTML='<p style="color:var(--mut)">لسه مفيش حجوزات في الغرفة دي.</p>';return}
+  list.forEach(b=>{
+    const d=document.createElement('div');d.className='item-row';
+    d.innerHTML=`<div><b>${b.player}</b> (${b.phone})<div style="font-size:.8rem;color:var(--mut)">${b.date} • ${hLbl(b.hour)} • ${b.price} ج • ${b.pay} ${b.ref?'['+b.ref+']':''}</div></div>
+      <div class="row">${b.status!=='ok'?`<button class="sm" onclick="actBook('${b.id}','ok')">✓ تأكيد</button>`:''}<button class="sm red" onclick="actBook('${b.id}','del')">إلغاء</button></div>`;
+    w.append(d);
+  });
+  const aw=$('roomAudit');
+  if(aw){
+    const pid=roomPitchId||(user&&user.pitchId)||(DB.pitches[0]&&DB.pitches[0].id);
+    const al=(DB.audit||[]).filter(x=>!pid||x.pitchId===pid);
+    aw.innerHTML=al.length?al.map(x=>`<div class="item-row"><div><b>${x.action}</b> — ${x.player} (${x.slot})<div style="font-size:.76rem;color:var(--mut)">بواسطة: <b>${x.byName}</b> (${x.byRole}) • ${x.when}</div></div></div>`).join(''):'<p style="color:var(--mut);font-size:.82rem">لسه مفيش معاملات متسجلة في الغرفة دي.</p>';
+  }
+}
+window.actBook=(id,act)=>{
+  if(!DB.audit)DB.audit=[];
+  const b=DB.bookings.find(x=>x.id===id);
+  const whoRole=user.role==='platform_owner'?'👑 الأونر':'🏟️ صاحب الملعب';
+  const when=new Date().toLocaleString('ar-EG');
+  if(b){
+    DB.audit.unshift({
+      pitchId:b.pitchId,
+      action:act==='ok'?'تأكيد حجز':'إلغاء حجز',
+      player:b.player,
+      slot:b.date+' • '+hLbl(b.hour),
+      byName:user.name,
+      byRole:whoRole,
+      when
+    });
+  }
+  if(act==='ok'){if(b)b.status='ok';toast('تم تأكيد الحجز وتسجيل اسمك في السجل ✓')}
+  else{DB.bookings=DB.bookings.filter(x=>x.id!==id);toast('تم الإلغاء وتسجيل اسمك في السجل')}
+  save();renderRoom();
+};
+
+$('btnAddPitch').onclick=()=>{
+  if(user.role!=='platform_owner')return toast('للأونر فقط');
+  const n=$('npName').value.trim();if(!n)return toast('اكتب اسم الملعب');
+  DB.pitches.push({
+    id:'p'+Date.now(),name:n,area:$('npArea').value,rating:5.0,
+    day:+$('npDay').value||150,night:+$('npNight').value||250,
+    amens:['كافيه','إضاءة ليلية'],
+    map:$('npMap').value.trim()||'https://maps.google.com',
+    ownerName:$('npOwnerName').value.trim()||'مالك الملعب',
+    ownerPhone:$('npOwnerPhone').value.trim()||'',
+    roomCode:$('npRoomCode').value.trim()||'1234',
+    img:'https://images.unsplash.com/photo-1529900748604-07564a03e7a6?w=800&q=70'
+  });
+  save();$('npName').value='';$('npOwnerName').value='';$('npOwnerPhone').value='';$('npRoomCode').value='';
+  toast('تم إنشاء غرفة الملعب وحفظ بيانات المالك والكود ✓');renderHome();
+};
+
+
+let micState={owner:true};
+function renderConsult(){
+  const os=$('ownerSeat');
+  const isOwner=user.role==='platform_owner';
+  os.innerHTML=`<div class="mic-seat owner ${micState.owner?'speaking':''}">
+    <div class="mic-av">👑</div>
+    <b style="font-size:.86rem">الأونر (المنصة)</b>
+    ${isOwner?`<button class="mic-btn ${micState.owner?'on':'off'}" onclick="toggleMic('owner')">${micState.owner?'🎙 بيتكلم':'🔇 مكتوم'}</button>`:`<span class="badge">${micState.owner?'🎙 متكلم':'🔇 صامت'}</span>`}
+  </div>`;
+  const ps=$('pitchSeats');ps.innerHTML='';
+  DB.pitches.forEach(p=>{
+    const oKey='o_'+p.id,sKey='s_'+p.id;
+    const canPitch=isOwner||(user.role==='pitch_owner'&&user.pitchId===p.id);
+    const pair=document.createElement('div');pair.className='mic-pair';
+    pair.innerHTML=`
+      <div class="mic-seat ${micState[oKey]?'speaking':''}">
+        <div class="mic-av">🏟️</div>
+        <b style="font-size:.78rem">${p.name}</b>
+        <span style="font-size:.66rem;color:var(--mut)">صاحب الملعب</span>
+        ${canPitch?`<button class="mic-btn ${micState[oKey]?'on':'off'}" onclick="toggleMic('${oKey}')">${micState[oKey]?'🎙 مفتوح':'🔇 مكتوم'}</button>`:`<span class="tag">${micState[oKey]?'🎙 مفتوح':'🔇 مقفول'}</span>`}
+      </div>
+      <div class="mic-seat ${micState[sKey]?'speaking':''}">
+        <div class="mic-av">👷</div>
+        <b style="font-size:.78rem">موظف ${p.name.replace('ملعب ','')}</b>
+        <span style="font-size:.66rem;color:var(--mut)">مساعد الغرفة</span>
+        ${canPitch?`<button class="mic-btn ${micState[sKey]?'on':'off'}" onclick="toggleMic('${sKey}')">${micState[sKey]?'🎙 مفتوح':'🔇 مكتوم'}</button>`:`<span class="tag">${micState[sKey]?'🎙 مفتوح':'🔇 مقفول'}</span>`}
+      </div>`;
+    ps.append(pair);
+  });
+  const cw=$('consultChat');cw.innerHTML='';
+  (DB.consultChat||[]).forEach(m=>{
+    const d=document.createElement('div');d.className='consult-msg';
+    d.innerHTML=`<b>${m.who}:</b> ${m.txt}`;cw.append(d);
+  });
+  cw.scrollTop=cw.scrollHeight;
+}
+window.toggleMic=k=>{micState[k]=!micState[k];renderConsult()};
+$('btnConsultSend').onclick=()=>{
+  const t=$('consultIn').value.trim();if(!t)return;
+  if(!DB.consultChat)DB.consultChat=[];
+  const tag=user.role==='platform_owner'?'👑 الأونر':(user.role==='pitch_owner'?'🏟️ صاحب ملعب':'🏃 لاعب');
+  DB.consultChat.push({who:user.name+' ('+tag+')',txt:t});
+  save();$('consultIn').value='';renderConsult();
+};
+
+
+const DEFAULT_WA='201069969955';
+const getSupportWa=()=>localStorage.getItem('sakora_support_wa')||DEFAULT_WA;
+function updateWaLink(){
+  const wa=getSupportWa().replace(/[^0-9]/g,'');
+  const txt=encodeURIComponent('أهلاً دعم تطبيق ساكورا، محتاج مساعدة في التطبيق.');
+  $('waSupportLink').href='https://wa.me/'+wa+'?text='+txt;
+}
+async function shareAppUrl(){
+  const url=location.href;
+  const msg='احجز ملعبك في ثواني على تطبيق «ساكورا» ⚽\n'+url;
+  if(navigator.share){
+    try{await navigator.share({title:'ساكورا',text:msg,url});return}catch(_){}
+  }
+  try{await navigator.clipboard.writeText(msg);toast('تم نسخ رابط التطبيق — ابعته لزملائك ✓')}
+  catch(_){prompt('انسخ الرابط وابعته لزملائك:',url)}
+}
+$('btnShareApp').onclick=shareAppUrl;
+$('btnCopyAppLink').onclick=shareAppUrl;
+$('btnOpenSettings').onclick=()=>{
+  updateWaLink();
+  const isOwner=user&&user.role==='platform_owner';
+  $('ownerWaEdit').classList.toggle('hide',!isOwner);
+  if(isOwner)$('inSupportWa').value=getSupportWa();
+  $('settingsModal').style.display='flex';
+};
+$('btnCloseSettings').onclick=()=>$('settingsModal').style.display='none';
+$('btnSaveWa').onclick=()=>{
+  const v=$('inSupportWa').value.trim().replace(/[^0-9]/g,'');
+  if(!v)return toast('اكتب الرقم الأول');
+  localStorage.setItem('sakora_support_wa',v);
+  updateWaLink();
+  toast('تم حفظ رقم واتساب الصيانة ✓');
+};
+$('btnSelfRepair').onclick=async()=>{
+  const logEl=$('repairLog');
+  const addLog=(msg)=>{
+    if(logEl){
+      logEl.style.display='block';
+      logEl.innerHTML+=msg+'<br>';
+    }
+  };
+  if(logEl){logEl.innerHTML='';logEl.style.display='block';}
+  addLog('⏳ جاري بدء الفحص والإصلاح التلقائي...');
+  try{
+    // 1. Check and repair corrupted local database
+    try{
+      const raw=localStorage.getItem(KEY);
+      if(raw){
+        const parsed=JSON.parse(raw);
+        if(!parsed||!Array.isArray(parsed.pitches)){
+          localStorage.setItem(KEY,JSON.stringify(initDB()));
+          addLog('✅ تم إصلاح البيانات التالفة وإعادة بنائها.');
+        }else{
+          addLog('✅ قاعدة البيانات المحلية سليمة.');
+        }
+      }else{
+        localStorage.setItem(KEY,JSON.stringify(initDB()));
+        addLog('✅ تم إنشاء البيانات الأساسية.');
+      }
+    }catch(_){
+      localStorage.setItem(KEY,JSON.stringify(initDB()));
+      addLog('✅ تم إصلاح ملف البيانات التالف تلقائيًا.');
+    }
+    // 2. Clear old caches
+    if('caches' in window){
+      const ks=await caches.keys();
+      await Promise.all(ks.map(k=>caches.delete(k)));
+      addLog('✅ تم مسح الكاش القديم ('+ks.length+').');
+    }
+    // 3. Reset service workers
+    if('serviceWorker' in navigator){
+      const rs=await navigator.serviceWorker.getRegistrations();
+      await Promise.all(rs.map(r=>r.unregister()));
+      addLog('✅ تم تحديث نظام التشغيل الداخلي.');
+    }
+    addLog('🚀 تم الإصلاح بالكامل — جاري إعادة التشغيل...');
+    toast('تم إصلاح التطبيق بالكامل ✓');
+    setTimeout(()=>location.reload(),1400);
+  }catch(_){
+    addLog('⚠️ جاري إعادة تشغيل التطبيق بالقوة...');
+    setTimeout(()=>location.reload(),900);
+  }
+};
+
+function start(){
+  $('authView').classList.toggle('hide',!!user);
+  $('appView').classList.toggle('hide',!user);
+  $('navBar').classList.toggle('hide',!user);
+  if(!user)return;
+  $('roleBadge').textContent=user.role==='platform_owner'?'أونر':(user.role==='pitch_owner'?'صاحب ملعب':'لاعب');
+  $('navAdmin').classList.toggle('hide',user.role!=='platform_owner');
+  if($('btnOpenSettings'))$('btnOpenSettings').classList.toggle('hide',user.role!=='platform_owner');
+  const navRoomBtn=document.querySelector('nav.tabs button[data-v="vRoom"]');
+  if(navRoomBtn)navRoomBtn.classList.toggle('hide',user.role==='player');
+  if(!$('bDate').value)$('bDate').value=new Date().toISOString().slice(0,10);
+  go('vHome');
+}
+start();
+</script>
+
+
+  </div>
+</div>
+
+</body>
+</html>
