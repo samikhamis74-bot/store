@@ -290,6 +290,11 @@ nav.tabs button.center{transform:translateY(-10px);background:var(--neon);color:
   </div>
 </div>
 
+
+<div id="updateBanner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:10001;background:#62f53a;color:#041a08;padding:10px 14px;font-weight:900;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.45)">
+  🔄 يوجد تحديث جديد للتطبيق — <button id="btnDoUpdate" type="button" style="background:#041a08;color:#62f53a;padding:5px 12px;border-radius:8px;margin-right:6px;box-shadow:none">تحديث الآن</button>
+</div>
+
 <script>
 const KEY='sakora_db_v1';
 const AREAS=['الكل','الحي السادس','الحي الأول','الحي المتميز','الشيخ زايد'];
@@ -410,6 +415,30 @@ setTimeout(()=>{
     $('installGate').style.display='none';
   };
 },400);
+
+
+const APP_VERSION='11';
+async function checkAppUpdate(){
+  try{
+    const r=await fetch('./version.txt?t='+Date.now(),{cache:'no-store'});
+    if(!r.ok)return;
+    const latest=(await r.text()).trim();
+    if(latest&&latest!==APP_VERSION){
+      const ub=$('updateBanner');if(ub)ub.style.display='block';
+    }
+  }catch(_){}
+}
+setTimeout(()=>{
+  checkAppUpdate();
+  const bu=$('btnDoUpdate');
+  if(bu)bu.onclick=async()=>{
+    try{
+      if('caches' in window){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}
+      if('serviceWorker' in navigator){const rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(r=>r.unregister()))}
+    }catch(_){}
+    location.href=location.pathname+'?v='+Date.now();
+  };
+},600);
 
 start();
 };
