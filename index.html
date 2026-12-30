@@ -278,6 +278,18 @@ nav.tabs button.center{transform:translateY(-10px);background:var(--neon);color:
         </div>
       </div>
     </div>
+
+<div id="installGate" style="display:none;position:fixed;inset:0;z-index:10000;background:linear-gradient(180deg,#0b1d14 0%,#06100c 100%);align-items:center;justify-content:center;padding:18px;text-align:center">
+  <div class="card" style="max-width:380px;width:100%;border-color:var(--neon)">
+    <div style="font-size:2.8rem;margin-bottom:6px">⚽</div>
+    <h2 style="margin:0 0 8px">ثبّت تطبيق «ساكورا» الأول</h2>
+    <p style="color:var(--mut);font-size:.9rem;line-height:1.7;margin:0 0 14px">عشان يشتغل معاك بسرعة وتوصلك إشعارات حجوزاتك فورًا، لازم تثبّت التطبيق على موبايلك (مساحته أقل من 1 ميجا).</p>
+    <button id="btnInstallNow" type="button" style="width:100%;padding:14px;font-size:1rem;margin-bottom:8px">📲 تثبيت التطبيق الآن</button>
+    <p id="installHint" style="font-size:.78rem;color:#c9ffd0;margin:6px 0 10px">لو الزر ما فتحش التثبيت: دوس التلات نقط في كروم فوق ← <b>إضافة إلى الشاشة الرئيسية</b>.</p>
+    <button id="btnSkipInstall" type="button" class="sec sm" style="width:100%">متابعة من المتصفح</button>
+  </div>
+</div>
+
 <script>
 const KEY='sakora_db_v1';
 const AREAS=['الكل','الحي السادس','الحي الأول','الحي المتميز','الشيخ زايد'];
@@ -371,7 +383,35 @@ $('btnEnter').onclick=()=>{
   user={name:n,phone:ph,role:rolePick,pitchId:rolePick==='pitch_owner'?$('loginPitchSel').value:null};
   localStorage.setItem('sakora_user',JSON.stringify(user));
   $('inPass').value='';
-  start();
+  
+let deferredPrompt=null;
+const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+window.addEventListener('beforeinstallprompt',e=>{
+  e.preventDefault();deferredPrompt=e;
+  if(!isStandalone())$('installGate').style.display='flex';
+});
+setTimeout(()=>{
+  if(!isStandalone()&&!sessionStorage.getItem('sakora_skip_inst')){
+    $('installGate').style.display='flex';
+  }
+  const bi=$('btnInstallNow'),bs=$('btnSkipInstall');
+  if(bi)bi.onclick=async()=>{
+    if(deferredPrompt){
+      deferredPrompt.prompt();
+      try{await deferredPrompt.userChoice}catch(_){}
+      deferredPrompt=null;
+      $('installGate').style.display='none';
+    }else{
+      toast('دوس التلات نقط فوق ← إضافة إلى الشاشة الرئيسية');
+    }
+  };
+  if(bs)bs.onclick=()=>{
+    sessionStorage.setItem('sakora_skip_inst','1');
+    $('installGate').style.display='none';
+  };
+},400);
+
+start();
 };
 $('btnForgotPass').onclick=()=>{
   const ph=$('inPhone').value.trim();
