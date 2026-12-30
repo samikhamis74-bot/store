@@ -268,6 +268,7 @@ nav.tabs button.center{transform:translateY(-10px);background:var(--neon);color:
         <strong style="font-size:.88rem;color:#c9ffd0">🛠️ الصيانة الذاتية (إصلاح تلقائي للتطبيق)</strong>
         <p style="font-size:.78rem;color:var(--mut);margin:4px 0 8px">لو حصل أي تهنيج أو الشاشة ما بتتحدثش، دوس الزر ده هيصلّح الكاش ويجدّد التطبيق تلقائيًا.</p>
         <button id="btnSelfRepair" type="button" class="warn" style="width:100%">🔧 إصلاح وتحديث التطبيق تلقائيًا</button>
+        <div id="repairLog" style="display:none;margin-top:8px;padding:8px 10px;border-radius:10px;background:#07130d;border:1px solid var(--line);font-size:.78rem;line-height:1.8;color:#c9ffd0;text-align:right"></div>
       </div>
 
       <div id="ownerWaEdit" class="hide" style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px">
@@ -278,6 +279,8 @@ nav.tabs button.center{transform:translateY(-10px);background:var(--neon);color:
         </div>
       </div>
     </div>
+  </div>
+</div>
 
 <div id="installGate" style="display:none;position:fixed;inset:0;z-index:10000;background:linear-gradient(180deg,#0b1d14 0%,#06100c 100%);align-items:center;justify-content:center;padding:18px;text-align:center">
   <div class="card" style="max-width:380px;width:100%;border-color:var(--neon)">
@@ -689,19 +692,53 @@ $('btnSaveWa').onclick=()=>{
   toast('تم حفظ رقم واتساب الصيانة ✓');
 };
 $('btnSelfRepair').onclick=async()=>{
+  const logEl=$('repairLog');
+  const addLog=(msg)=>{
+    if(logEl){
+      logEl.style.display='block';
+      logEl.innerHTML+=msg+'<br>';
+    }
+  };
+  if(logEl){logEl.innerHTML='';logEl.style.display='block';}
+  addLog('⏳ جاري بدء الفحص والإصلاح التلقائي...');
   try{
+    // 1. Check and repair corrupted local database
+    try{
+      const raw=localStorage.getItem(KEY);
+      if(raw){
+        const parsed=JSON.parse(raw);
+        if(!parsed||!Array.isArray(parsed.pitches)){
+          localStorage.setItem(KEY,JSON.stringify(initDB()));
+          addLog('✅ تم إصلاح البيانات التالفة وإعادة بنائها.');
+        }else{
+          addLog('✅ قاعدة البيانات المحلية سليمة.');
+        }
+      }else{
+        localStorage.setItem(KEY,JSON.stringify(initDB()));
+        addLog('✅ تم إنشاء البيانات الأساسية.');
+      }
+    }catch(_){
+      localStorage.setItem(KEY,JSON.stringify(initDB()));
+      addLog('✅ تم إصلاح ملف البيانات التالف تلقائيًا.');
+    }
+    // 2. Clear old caches
     if('caches' in window){
       const ks=await caches.keys();
       await Promise.all(ks.map(k=>caches.delete(k)));
+      addLog('✅ تم مسح الكاش القديم ('+ks.length+').');
     }
+    // 3. Reset service workers
     if('serviceWorker' in navigator){
       const rs=await navigator.serviceWorker.getRegistrations();
       await Promise.all(rs.map(r=>r.unregister()));
+      addLog('✅ تم تحديث نظام التشغيل الداخلي.');
     }
-    toast('تم إصلاح الكاش — جاري إعادة تشغيل التطبيق ✓');
-    setTimeout(()=>location.reload(),700);
+    addLog('🚀 تم الإصلاح بالكامل — جاري إعادة التشغيل...');
+    toast('تم إصلاح التطبيق بالكامل ✓');
+    setTimeout(()=>location.reload(),1400);
   }catch(_){
-    location.reload();
+    addLog('⚠️ جاري إعادة تشغيل التطبيق بالقوة...');
+    setTimeout(()=>location.reload(),900);
   }
 };
 
